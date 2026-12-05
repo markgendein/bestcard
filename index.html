@@ -33,7 +33,7 @@
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
     h1 { font-size: 1.35rem; margin: 0; }
     .header-right { display: flex; align-items: center; gap: 6px; }
-    .status { font-size: 0.76rem; color: var(--muted); }
+    .status { font-size: 0.76rem; color: var(--muted); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .icon-btn {
       padding: 5px 10px; font-size: 0.78rem; border-radius: 999px;
       background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-weight: 600; cursor: pointer;
@@ -82,7 +82,6 @@
       border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
       margin-bottom: 12px;
     }
-    .wallet-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .tag { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
     .card-title { font-size: 1.3rem; font-weight: 700; margin: 6px 0 4px; }
     .wallet-title { font-size: 1.1rem; font-weight: 700; margin: 3px 0; }
@@ -109,7 +108,7 @@
       <div class="header-right">
         <button id="ttsToggle" class="icon-btn" onclick="toggleTts()" title="Speak result aloud">🔇 Voice Out</button>
         <button class="icon-btn" onclick="loadPublishedSheetData(true)" title="Refresh from Google Sheet">↻</button>
-        <span id="syncStatus" class="status">Loading...</span>
+        <span id="syncStatus" class="status">Starting...</span>
       </div>
     </header>
 
@@ -156,7 +155,7 @@
         <input
           id="walletSearch"
           type="text"
-          placeholder="Filter cards by name, category, or perk (e.g., dining, 5%, hotel)..."
+          placeholder="Filter cards by name, category, or perk..."
           oninput="renderWallet()"
         />
       </div>
@@ -180,8 +179,37 @@
       merchantOverrides: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=747958967&single=true&output=csv"
     };
 
+    const FALLBACK_DB = {
+      cards: [
+        { "Card Name": "AAA Daily Advantage", "Issuer": "Comenity / Bread Financial", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Groceries; 3% Gas & EV Charging; 3% Wholesale Clubs; 3% Streaming; 3% Pharmacies; 3% AAA Purchases; 1% Everything Else", "Spending Caps": "$500 combined cash back/yr on Grocery + Wholesale + Gas (then 1%)", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Visa accepted nearly everywhere; no AAA membership required" },
+        { "Card Name": "Amazon Prime Visa", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Amazon.com, Whole Foods, Amazon Fresh, Chase Travel; 2% Restaurants, Gas Stations, Drugstores, Local Transit & Commuting", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Requires active Amazon Prime membership (~$139/yr) for 5% rate" },
+        { "Card Name": "Amex Blue Cash Everyday", "Issuer": "American Express", "Network": "Amex", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "3% U.S. Supermarkets, U.S. Online Retail, U.S. Gas Stations (up to $6,000/yr each then 1%)", "Spending Caps": "$6,000/yr per bonus category", "Foreign Transaction Fee": "2.70%", "Acceptance Restrictions": "Amex not accepted at Costco" },
+        { "Card Name": "Chase Freedom Flex", "Issuer": "Chase", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate); 5% Chase Travel; 3% Dining; 3% Drugstores; 5% Lyft", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard accepted at Costco" },
+        { "Card Name": "Chase Freedom (Legacy)", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr); 5% Chase Travel", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "3%" },
+        { "Card Name": "Chase Sapphire Preferred", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$95", "Cardholder": "Mark", "Base Earn Rate": "1x everywhere", "Bonus Categories & Multipliers": "5x Chase Travel; 5x Lyft; 3x Dining; 3x Gas Stations & EV Charging; 3x Vacation Rentals; 3x Select Streaming; 3x Online Grocery", "Annual Credits": "$100 Chase Travel Hotel Credit/yr", "Foreign Transaction Fee": "None (0%)" },
+        { "Card Name": "BofA Custom Cash", "Issuer": "Bank of America", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "3% (6% yr1) on chosen category; 2% Grocery Stores; 2% Wholesale Clubs", "Spending Caps": "$2,500 combined per quarter on 3%/2% categories", "Foreign Transaction Fee": "3%" },
+        { "Card Name": "Citi Custom Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% on top eligible spend category automatically each billing cycle (up to $500/mo)", "Spending Caps": "$500/billing cycle on auto-selected 5% category", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard accepted at Costco" },
+        { "Card Name": "Citi Double Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (1% buy + 1% pay)", "Bonus Categories & Multipliers": "Flat 2% on all purchases", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard accepted at Costco" },
+        { "Card Name": "Discover It", "Issuer": "Discover", "Network": "Discover", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate)", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Not accepted at Costco" },
+        { "Card Name": "Fidelity Rewards Visa Signature", "Issuer": "Elan Financial Services", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (deposited to Fidelity account)", "Bonus Categories & Multipliers": "Flat 2% cash back to eligible Fidelity account", "Foreign Transaction Fee": "1%" },
+        { "Card Name": "Sam's Club Mastercard", "Issuer": "Synchrony", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Gas & EV Charging (up to $6,000/yr); 3% Dining; 3% Sam's Club with Plus membership", "Spending Caps": "$6,000/yr on 5% gas category", "Foreign Transaction Fee": "None (0%)" },
+        { "Card Name": "OnePay CashRewards Card", "Issuer": "Synchrony Bank / OnePay", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "3% catch-all through Jan 31, 2027 (1.5% thereafter)", "Bonus Categories & Multipliers": "5% Walmart with Walmart+ (3% without Walmart+)", "Notes": "Introductory 3% catch-all through Jan 31, 2027" }
+      ],
+      categoryRules: [
+        { "Category": "Groceries / Supermarkets", "#1 Best Card": "AAA Daily Advantage", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at U.S. grocery stores up to $500 combined annual cash-back cap.", "#2 Best Card": "Chase Freedom Flex / Discover It", "#2 Earn Rate": "5% (rotating)", "Watch-Out": "AAA card has a $500 combined annual cash-back cap on grocery + wholesale + gas." },
+        { "Category": "Gas & EV Charging", "#1 Best Card": "Sam's Club Mastercard", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% gas at any station up to $6,000/yr then 1%; paid annually in January.", "#2 Best Card": "AAA Daily Advantage", "#2 Earn Rate": "3%", "Watch-Out": "Costco gas pumps accept Visa only." },
+        { "Category": "Dining / Restaurants", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3% (or 5% Q4)", "#1 Key Condition / Notes": "3% dining year-round; 5% rotating in Q4 up to $1,500/qtr.", "#2 Best Card": "Sam's Club Mastercard", "#2 Earn Rate": "3%", "Watch-Out": "Quarterly 5% bonus requires activation." },
+        { "Category": "Amazon.com", "#1 Best Card": "Amazon Prime Visa", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at Amazon.com, Amazon Fresh, and Whole Foods with Prime membership.", "#2 Best Card": "Discover It", "#2 Earn Rate": "5% (Q4 rotating)", "Watch-Out": "Requires active Prime membership for 5% rate." },
+        { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter.", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
+      ],
+      merchantOverrides: [
+        { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% through Jan 31, 2027", "Backup Card": "Citi Double Cash (2%)", "MCC / Category Note": "Car washes usually code as Automotive / Car Wash (non-gas)." },
+        { "Merchant Name": "Costco", "Keywords / Aliases": "costco, costco wholesale", "Best Card": "Citi Custom Cash", "Effective Rate": "5% (if top monthly category, up to $500/mo)", "Backup Card": "AAA Daily Advantage (3% Visa)", "MCC / Category Note": "Amex and Discover are not accepted at Costco; Costco gas pumps take Visa only." }
+      ]
+    };
+
     const CACHE_KEY = "which_card_db_v1";
-    let DB = { cards: [], categoryRules: [], merchantOverrides: [] };
+    let DB = structuredClone(FALLBACK_DB);
     let walletFilter = "ALL";
     let recognition = null;
     let isListening = false;
@@ -316,36 +344,59 @@
       });
     }
 
+    async function fetchCsvWithTimeout(url, ms = 6000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.text();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function loadPublishedSheetData(forceBust = false) {
       const statusEl = document.getElementById("syncStatus");
+
+      // Show cached or built-in cards immediately so UI is never stuck at 0
       const cached = localStorage.getItem(CACHE_KEY);
       if (cached) {
         try {
-          DB = JSON.parse(cached);
-          updateCardCount();
-          statusEl.textContent = "Cached";
+          const parsedCache = JSON.parse(cached);
+          if (parsedCache?.cards?.length) DB = parsedCache;
         } catch (e) {}
       }
+      updateCardCount();
+      statusEl.textContent = "Syncing...";
 
       try {
-        statusEl.textContent = "Syncing...";
         const bust = forceBust ? `&_t=${Date.now()}` : "";
-        const [cRes, rRes, mRes] = await Promise.all([
-          fetch(CSV_URLS.cards + bust),
-          fetch(CSV_URLS.categoryRules + bust),
-          fetch(CSV_URLS.merchantOverrides + bust)
+        const [cardsCsv, rulesCsv, overridesCsv] = await Promise.all([
+          fetchCsvWithTimeout(CSV_URLS.cards + bust, 6000),
+          fetchCsvWithTimeout(CSV_URLS.categoryRules + bust, 6000),
+          fetchCsvWithTimeout(CSV_URLS.merchantOverrides + bust, 6000)
         ]);
-        if (!cRes.ok || !rRes.ok || !mRes.ok) throw new Error("Fetch failed");
-        const cards = parseCsv(await cRes.text()).filter(c => c["Card Name"]);
-        const categoryRules = parseCsv(await rRes.text()).filter(r => r["Category"]);
-        const merchantOverrides = parseCsv(await mRes.text()).filter(m => m["Merchant Name"]);
 
-        DB = { cards, categoryRules, merchantOverrides };
+        const cards = parseCsv(cardsCsv).filter(c => c["Card Name"]);
+        const categoryRules = parseCsv(rulesCsv).filter(r => r["Category"]);
+        const merchantOverrides = parseCsv(overridesCsv).filter(m => m["Merchant Name"]);
+
+        if (!cards.length) throw new Error("Empty cards CSV");
+
+        DB = {
+          cards,
+          categoryRules: categoryRules.length ? categoryRules : DB.categoryRules,
+          merchantOverrides: merchantOverrides.length ? merchantOverrides : DB.merchantOverrides
+        };
         localStorage.setItem(CACHE_KEY, JSON.stringify(DB));
         updateCardCount();
         statusEl.textContent = "Live Sheet";
+        statusEl.title = "Synced with Google Sheets";
       } catch (err) {
-        statusEl.textContent = DB.cards.length ? "Offline Cache" : "Sync Error";
+        const reason = err?.name === "AbortError" ? "Timeout" : (err?.message || "Offline");
+        statusEl.textContent = `Fallback (${reason})`;
+        statusEl.title = `Using cached/fallback data: ${reason}`;
       }
     }
 
