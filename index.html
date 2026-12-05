@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Which Card?" />
+  <title>Which Card?</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --teal: #0f766e;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .app { max-width: 540px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .status { font-size: 0.78rem; color: var(--muted); }
+    .search-row { display: flex; gap: 8px; }
+    input {
+      flex: 1; padding: 12px 14px; font-size: 1rem;
+      border: 1px solid #cbd5e1; border-radius: 12px; background: var(--surface);
+    }
+    button {
+      border: none; border-radius: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { padding: 12px 16px; font-size: 1rem; background: var(--accent); color: #fff; }
+    .btn-mic { padding: 12px 14px; font-size: 1rem; background: var(--surface); border: 1px solid #cbd5e1; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+    .pill {
+      padding: 7px 12px; font-size: 0.85rem; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 999px; color: var(--text);
+    }
+    .pill:active { background: var(--accent-soft); border-color: var(--accent); }
+    .result-card {
+      background: var(--surface); border-radius: 16px; padding: 18px;
+      border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    }
+    .tag { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
+    .card-title { font-size: 1.35rem; font-weight: 700; margin: 6px 0 4px; }
+    .earn-line { font-size: 1.05rem; font-weight: 600; color: var(--teal); margin-bottom: 10px; }
+    .row { font-size: 0.92rem; color: #334155; margin-top: 8px; line-height: 1.45; }
+    .warn {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+      background: var(--warn-bg); color: var(--warn-text); font-size: 0.86rem; line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>💳 Which Card?</h1>
+      <span id="syncStatus" class="status">Ready</span>
+    </header>
+
+    <div class="search-row">
+      <input
+        id="queryInput"
+        type="text"
+        placeholder="Where are you shopping? (e.g., Valencia Car Wash)"
+        autofocus
+        onkeydown="if(event.key==='Enter') lookup()"
+      />
+      <button class="btn-mic" title="Voice input" onclick="startVoice()">🎤</button>
+      <button class="btn-primary" onclick="lookup()">Check</button>
+    </div>
+
+    <div class="pills">
+      <button class="pill" onclick="quickQuery('Groceries')">Groceries</button>
+      <button class="pill" onclick="quickQuery('Gas & EV Charging')">Gas</button>
+      <button class="pill" onclick="quickQuery('Dining / Restaurants')">Dining</button>
+      <button class="pill" onclick="quickQuery('Costco')">Costco</button>
+      <button class="pill" onclick="quickQuery('Amazon.com')">Amazon</button>
+      <button class="pill" onclick="quickQuery('Valencia Car Wash')">Car Wash</button>
+      <button class="pill" onclick="quickQuery('Everywhere Else (Catch-All)')">Catch-All</button>
+    </div>
+
+    <div id="resultBox" class="result-card">
+      <div class="row">Enter a merchant or tap a quick category above to see which card to use.</div>
+    </div>
+  </div>
+
+  <script>
+    // Paste your published Google Sheet CSV export URLs here once published via File > Share > Publish to web.
+    // Leave blank to use the embedded fallback snapshot immediately.
+    const CSV_URLS = {
+      cards: "",
+      categoryRules: "",
+      merchantOverrides: ""
+    };
+
+    const FALLBACK_DATA = {
+      cards: [
+        { "Card Name": "AAA Daily Advantage", "Cardholder": "Mark" },
+        { "Card Name": "Amazon Prime Visa", "Cardholder": "Mark" },
+        { "Card Name": "Amex Blue Cash Everyday", "Cardholder": "Mark" },
+        { "Card Name": "Chase Freedom Flex", "Cardholder": "Mark" },
+        { "Card Name": "Chase Sapphire Preferred", "Cardholder": "Mark" },
+        { "Card Name": "BofA Custom Cash", "Cardholder": "Yael" },
+        { "Card Name": "Citi Custom Cash", "Cardholder": "Mark" },
+        { "Card Name": "Citi Double Cash", "Cardholder": "Mark" },
+        { "Card Name": "Discover It", "Cardholder": "Yael" },
+        { "Card Name": "Fidelity Rewards Visa Signature", "Cardholder": "Mark" },
+        { "Card Name": "Sam's Club Mastercard", "Cardholder": "Mark" },
+        { "Card Name": "OnePay CashRewards Card", "Cardholder": "Mark" }
+      ],
+      categoryRules: [
+        {
+          "Category": "Groceries / Supermarkets",
+          "#1 Best Card": "AAA Daily Advantage",
+          "#1 Earn Rate": "5%",
+          "#1 Key Condition / Notes": "5% at U.S. grocery stores; no AAA membership required; $500 combined cap/yr on grocery+gas+wholesale.",
+          "#2 Best Card": "Chase Freedom Flex / Discover It",
+          "#2 Earn Rate": "5% (rotating)",
+          "Watch-Out": "AAA card has a $500 combined annual cash-back cap across grocery, wholesale, and gas."
+        },
+        {
+          "Category": "Gas & EV Charging",
+          "#1 Best Card": "Sam's Club Mastercard",
+          "#1 Earn Rate": "5%",
+          "#1 Key Condition / Notes": "5% gas at any station up to $6,000/yr then 1%; paid annually in January.",
+          "#2 Best Card": "AAA Daily Advantage",
+          "#2 Earn Rate": "3%",
+          "Watch-Out": "Costco gas pumps accept Visa only; Sam's Club cash back is paid once per year."
+        },
+        {
+          "Category": "Amazon.com",
+          "#1 Best Card": "Amazon Prime Visa",
+          "#1 Earn Rate": "5%",
+          "#1 Key Condition / Notes": "5% at Amazon.com, Amazon Fresh, and Whole Foods with active Prime membership.",
+          "#2 Best Card": "Discover It",
+          "#2 Earn Rate": "5% (Q4 rotating)",
+          "Watch-Out": "Requires Prime membership for 5% rate on Amazon Prime Visa."
+        },
+        {
+          "Category": "Dining / Restaurants",
+          "#1 Best Card": "Chase Freedom Flex",
+          "#1 Earn Rate": "3% (or 5% Q4)",
+          "#1 Key Condition / Notes": "3% dining year-round (incl. takeout/delivery); 5% rotating bonus in Q4 2026 up to $1,500/qtr (must activate).",
+          "#2 Best Card": "Sam's Club Mastercard",
+          "#2 Earn Rate": "3%",
+          "Watch-Out": "Quarterly 5% bonus requires activation and has a $1,500 quarterly cap."
+        },
+        {
+          "Category": "Everywhere Else (Catch-All)",
+          "#1 Best Card": "OnePay CashRewards Card",
+          "#1 Earn Rate": "3% through Jan 31, 2027",
+          "#1 Key Condition / Notes": "Introductory 3% on other purchases through Jan 31, 2027; 1.5% thereafter.",
+          "#2 Best Card": "Citi Double Cash",
+          "#2 Earn Rate": "2%",
+          "Watch-Out": "OnePay drops to 1.5% on non-Walmart purchases after January 31, 2027."
+        }
+      ],
+      merchantOverrides: [
+        {
+          "Merchant Name": "Valencia Car Wash",
+          "Keywords / Aliases": "valencia car wash, car wash",
+          "Best Card": "OnePay CashRewards Card",
+          "Effective Rate": "3% through Jan 31, 2027 (then 2% Citi Double Cash)",
+          "Backup Card": "Citi Double Cash (2%)",
+          "MCC / Category Note": "Car washes typically code as Automotive / Car Wash (non-gas), so 5% gas cards usually earn only 1%."
+        },
+        {
+          "Merchant Name": "Costco",
+          "Keywords / Aliases": "costco, costco wholesale",
+          "Best Card": "Citi Custom Cash",
+          "Effective Rate": "5% (if top monthly category, up to $500/mo)",
+          "Backup Card": "AAA Daily Advantage (3% Visa)",
+          "MCC / Category Note": "Amex and Discover are not accepted at Costco; Costco gas pumps accept Visa only."
+        }
+      ]
+    };
+
+    let DB = structuredClone(FALLBACK_DATA);
+
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], cur = '', inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') { cur += '"'; i++; }
+          else if (ch === '"') { inQuotes = false; }
+          else { cur += ch; }
+        } else {
+          if (ch === '"') { inQuotes = true; }
+          else if (ch === ',') { row.push(cur.trim()); cur = ''; }
+          else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && next === '\n') i++;
+            row.push(cur.trim());
+            if (row.some(Boolean)) rows.push(row);
+            row = []; cur = '';
+          } else { cur += ch; }
+        }
+      }
+      if (cur.length || row.length) {
+        row.push(cur.trim());
+        if (row.some(Boolean)) rows.push(row);
+      }
+      if (rows.length < 2) return [];
+      const headers = rows[0];
+      return rows.slice(1).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => { if (h) obj[h] = r[idx] ?? ''; });
+        return obj;
+      });
+    }
+
+    async function loadPublishedSheetData() {
+      const statusEl = document.getElementById('syncStatus');
+      if (!CSV_URLS.cards && !CSV_URLS.categoryRules && !CSV_URLS.merchantOverrides) {
+        statusEl.textContent = 'Offline/Snapshot';
+        return;
+      }
+      try {
+        statusEl.textContent = 'Syncing sheet...';
+        const [cRes, rRes, mRes] = await Promise.all([
+          CSV_URLS.cards ? fetch(CSV_URLS.cards) : null,
+          CSV_URLS.categoryRules ? fetch(CSV_URLS.categoryRules) : null,
+          CSV_URLS.merchantOverrides ? fetch(CSV_URLS.merchantOverrides) : null
+        ]);
+        if (cRes && cRes.ok) DB.cards = parseCsv(await cRes.text());
+        if (rRes && rRes.ok) DB.categoryRules = parseCsv(await rRes.text());
+        if (mRes && mRes.ok) DB.merchantOverrides = parseCsv(await mRes.text());
+        statusEl.textContent = 'Live Sheet';
+      } catch (err) {
+        statusEl.textContent = 'Snapshot fallback';
+      }
+    }
+
+    function findCardholder(cardName) {
+      if (!cardName) return '';
+      const target = cardName.toLowerCase().trim();
+      const match = DB.cards.find(c => (c['Card Name'] || '').toLowerCase().trim() === target);
+      return match ? match['Cardholder'] : '';
+    }
+
+    function quickQuery(text) {
+      document.getElementById('queryInput').value = text;
+      lookup();
+    }
+
+    function lookup() {
+      const raw = document.getElementById('queryInput').value.trim();
+      if (!raw) return;
+      const q = raw.toLowerCase();
+
+      // 1. Merchant Overrides
+      for (const m of DB.merchantOverrides) {
+        const name = (m['Merchant Name'] || '').toLowerCase();
+        const aliases = (m['Keywords / Aliases'] || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+        if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || term.includes(q)))) {
+          renderResult({
+            source: 'Merchant Override',
+            bestCard: m['Best Card'],
+            rate: m['Effective Rate'],
+            holder: findCardholder(m['Best Card']),
+            backup: m['Backup Card'],
+            notes: m['MCC / Category Note'],
+            watchOut: ''
+          });
+          return;
+        }
+      }
+
+      // 2. Category Rules
+      for (const r of DB.categoryRules) {
+        const cat = (r['Category'] || '').toLowerCase();
+        const words = cat.split(/[\/(),&]+/).map(s => s.trim()).filter(w => w.length > 2);
+        if (q.includes(cat) || words.some(w => q.includes(w))) {
+          renderResult({
+            source: 'Category Rule',
+            bestCard: r['#1 Best Card'],
+            rate: r['#1 Earn Rate'],
+            holder: findCardholder(r['#1 Best Card']),
+            backup: r['#2 Best Card'] ? `${r['#2 Best Card']} (${r['#2 Earn Rate'] || ''})` : '',
+            notes: r['#1 Key Condition / Notes'],
+            watchOut: r['Watch-Out']
+          });
+          return;
+        }
+      }
+
+      // 3. Default Catch-All
+      const catchAll = DB.categoryRules.find(r => (r['Category'] || '').toLowerCase().includes('everywhere else')) || {};
+      renderResult({
+        source: 'Catch-All Default',
+        bestCard: catchAll['#1 Best Card'] || 'OnePay CashRewards Card',
+        rate: catchAll['#1 Earn Rate'] || '3% through Jan 31, 2027',
+        holder: findCardholder(catchAll['#1 Best Card'] || 'OnePay CashRewards Card'),
+        backup: catchAll['#2 Best Card'] ? `${catchAll['#2 Best Card']} (${catchAll['#2 Earn Rate'] || ''})` : 'Citi Double Cash (2%)',
+        notes: 'No specific merchant or category match; using general catch-all card.',
+        watchOut: catchAll['Watch-Out'] || ''
+      });
+    }
+
+    function renderResult(item) {
+      document.getElementById('resultBox').innerHTML = `
+        <div class="tag">Best Card • ${item.source}</div>
+        <div class="card-title">${item.bestCard}</div>
+        <div class="earn-line">${item.rate || ''}${item.holder ? ' • ' + item.holder : ''}</div>
+        ${item.backup ? `<div class="row"><strong>Runner-up:</strong> ${item.backup}</div>` : ''}
+        ${item.notes ? `<div class="row">${item.notes}</div>` : ''}
+        ${item.watchOut ? `<div class="warn"><strong>Watch-out:</strong> ${item.watchOut}</div>` : ''}
+      `;
+    }
+
+    function startVoice() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        alert('Voice dictation is not supported in this browser; use your keyboard mic.');
+        return;
+      }
+      const rec = new SpeechRecognition();
+      rec.lang = 'en-US';
+      rec.onresult = (e) => {
+        document.getElementById('queryInput').value = e.results[0][0].transcript;
+        lookup();
+      };
+      rec.start();
+    }
+
+    loadPublishedSheetData();
+  </script>
+</body>
+</html>
