@@ -20,6 +20,9 @@
       --muted: #475569;
       --accent: #1d4ed8;
       --accent-soft: #eff6ff;
+      --infer-bg: #f0fdf4;
+      --infer-border: #bbf7d0;
+      --infer-text: #166534;
       --teal: #0f766e;
       --danger: #dc2626;
       --danger-soft: #fef2f2;
@@ -82,9 +85,17 @@
       border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
       margin-bottom: 12px;
     }
+    .wallet-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .tag { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
-    .card-title { font-size: 1.3rem; font-weight: 700; margin: 6px 0 4px; }
-    .wallet-title { font-size: 1.1rem; font-weight: 700; margin: 3px 0; }
+    .inferred-pill {
+      display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 8px;
+      background: var(--infer-bg); border: 1px solid var(--infer-border); color: var(--infer-text);
+      font-size: 0.82rem; font-weight: 700;
+    }
+    .inferred-pill.fallback {
+      background: #f1f5f9; border-color: #cbd5e1; color: #334155;
+    }
+    .card-title { font-size: 1.3rem; font-weight: 700; margin: 8px 0 4px; }
     .earn-line { font-size: 1.02rem; font-weight: 600; color: var(--teal); margin-bottom: 8px; }
     .row { font-size: 0.9rem; color: #334155; margin-top: 7px; line-height: 1.45; }
     .muted-note { font-size: 0.84rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
@@ -123,7 +134,7 @@
         <input
           id="queryInput"
           type="text"
-          placeholder="Say or type where you're shopping..."
+          placeholder="Say or type where you're shopping (e.g., Ralphs)..."
           autofocus
           onkeydown="if(event.key==='Enter') lookup()"
         />
@@ -145,7 +156,7 @@
       </div>
 
       <div id="resultBox" class="result-card">
-        <div class="row">Tap 🎤 and say a merchant (e.g., <em>"Valencia Car Wash"</em>) or tap a category above.</div>
+        <div class="row">Tap 🎤 and say a merchant (e.g., <em>"Ralphs"</em> or <em>"Valencia Car Wash"</em>) or tap a category above.</div>
       </div>
     </div>
 
@@ -179,6 +190,101 @@
       merchantOverrides: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=747958967&single=true&output=csv"
     };
 
+    // Known merchant / chain / keyword clues mapped to canonical spend categories
+    const MERCHANT_CATEGORY_CLUES = [
+      {
+        categoryMatch: "groceries",
+        label: "Groceries / Supermarkets",
+        reason: "Grocery store / supermarket chain",
+        keywords: [
+          "ralphs", "ralph's", "vons", "pavilions", "albertsons", "sprouts",
+          "stater bros", "kroger", "food 4 less", "food4less", "winco",
+          "grocery", "groceries", "supermarket", "market", "produce", "deli", "butcher"
+        ]
+      },
+      {
+        categoryMatch: "gas",
+        label: "Gas & EV Charging",
+        reason: "Fuel station or EV charging network",
+        keywords: [
+          "shell", "chevron", "arco", "mobil", "exxon", "76", "circle k",
+          "ampm", "pilot", "flying j", "tesla supercharger", "electrify america",
+          "ev charging", "gas station", "fuel", "petrol", "gas"
+        ]
+      },
+      {
+        categoryMatch: "dining",
+        label: "Dining / Restaurants",
+        reason: "Restaurant, cafe, takeout, or food service",
+        keywords: [
+          "restaurant", "diner", "cafe", "coffee", "starbucks", "dunkin",
+          "pizza", "burger", "taco", "sushi", "thai", "indian", "mexican",
+          "bbq", "barbecue", "grill", "bistro", "bakery", "ice cream",
+          "chipotle", "panera", "chick-fil-a", "mcdonald", "in-n-out",
+          "takeout", "delivery", "doordash", "ubereats", "grubhub", "dining"
+        ]
+      },
+      {
+        categoryMatch: "drugstores",
+        label: "Drugstores / Pharmacies",
+        reason: "Pharmacy or drugstore retailer",
+        keywords: [
+          "cvs", "walgreens", "rite aid", "pharmacy", "drugstore", "chemist"
+        ]
+      },
+      {
+        categoryMatch: "amazon",
+        label: "Amazon.com",
+        reason: "Amazon storefront or delivery",
+        keywords: [
+          "amazon", "whole foods", "amazon fresh"
+        ]
+      },
+      {
+        categoryMatch: "walmart",
+        label: "Walmart",
+        reason: "Walmart store or online order",
+        keywords: [
+          "walmart", "wal-mart"
+        ]
+      },
+      {
+        categoryMatch: "online shopping",
+        label: "Online Shopping / Online Retail",
+        reason: "Online retail / general merchandise",
+        keywords: [
+          "online", "target", "best buy", "ebay", "etsy", "wayfair", "zappos", "macys", "nordstrom"
+        ]
+      },
+      {
+        categoryMatch: "streaming",
+        label: "Streaming Services",
+        reason: "Digital media / streaming subscription",
+        keywords: [
+          "netflix", "spotify", "hulu", "disney+", "disney plus", "apple tv",
+          "apple music", "youtube tv", "peacock", "paramount", "max", "streaming"
+        ]
+      },
+      {
+        categoryMatch: "vacation rentals",
+        label: "Vacation Rentals (Airbnb/Vrbo)",
+        reason: "Short-term vacation rental platform",
+        keywords: [
+          "airbnb", "vrbo", "vacasa", "vacation rental", "cabin rental"
+        ]
+      },
+      {
+        categoryMatch: "travel",
+        label: "Travel Booked via Chase Travel",
+        reason: "Travel, lodging, airline, or transit merchant",
+        keywords: [
+          "hotel", "marriott", "hilton", "hyatt", "airline", "flight",
+          "delta", "united", "american airlines", "southwest", "rental car",
+          "hertz", "avis", "enterprise", "cruise", "travel", "lyft", "uber"
+        ]
+      }
+    ];
+
     const FALLBACK_DB = {
       cards: [
         { "Card Name": "AAA Daily Advantage", "Issuer": "Comenity / Bread Financial", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Groceries; 3% Gas & EV Charging; 3% Wholesale Clubs; 3% Streaming; 3% Pharmacies; 3% AAA Purchases; 1% Everything Else", "Spending Caps": "$500 combined cash back/yr on Grocery + Wholesale + Gas (then 1%)", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Visa accepted nearly everywhere; no AAA membership required" },
@@ -199,7 +305,12 @@
         { "Category": "Groceries / Supermarkets", "#1 Best Card": "AAA Daily Advantage", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at U.S. grocery stores up to $500 combined annual cash-back cap.", "#2 Best Card": "Chase Freedom Flex / Discover It", "#2 Earn Rate": "5% (rotating)", "Watch-Out": "AAA card has a $500 combined annual cash-back cap on grocery + wholesale + gas." },
         { "Category": "Gas & EV Charging", "#1 Best Card": "Sam's Club Mastercard", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% gas at any station up to $6,000/yr then 1%; paid annually in January.", "#2 Best Card": "AAA Daily Advantage", "#2 Earn Rate": "3%", "Watch-Out": "Costco gas pumps accept Visa only." },
         { "Category": "Dining / Restaurants", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3% (or 5% Q4)", "#1 Key Condition / Notes": "3% dining year-round; 5% rotating in Q4 up to $1,500/qtr.", "#2 Best Card": "Sam's Club Mastercard", "#2 Earn Rate": "3%", "Watch-Out": "Quarterly 5% bonus requires activation." },
+        { "Category": "Drugstores / Pharmacies", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3%", "#1 Key Condition / Notes": "3% drugstores (CVS, Walgreens, etc.) year-round with no cap.", "#2 Best Card": "AAA Daily Advantage", "#2 Earn Rate": "3%", "Watch-Out": "AAA shares a $500 combined annual cap across grocery + wholesale + gas." },
         { "Category": "Amazon.com", "#1 Best Card": "Amazon Prime Visa", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at Amazon.com, Amazon Fresh, and Whole Foods with Prime membership.", "#2 Best Card": "Discover It", "#2 Earn Rate": "5% (Q4 rotating)", "Watch-Out": "Requires active Prime membership for 5% rate." },
+        { "Category": "Online Shopping / Online Retail", "#1 Best Card": "Amex Blue Cash Everyday", "#1 Earn Rate": "3%", "#1 Key Condition / Notes": "3% U.S. online retail up to $6,000/yr then 1%.", "#2 Best Card": "BofA Custom Cash (Online Shopping chosen)", "#2 Earn Rate": "3% (6% yr1)", "Watch-Out": "Check network acceptance and quarterly/annual caps." },
+        { "Category": "Streaming Services", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3% / 5% rotating", "#1 Key Condition / Notes": "Check rotating category activation or 3x on Chase Sapphire Preferred.", "#2 Best Card": "Chase Sapphire Preferred", "#2 Earn Rate": "3x", "Watch-Out": "Quarterly 5% categories rotate and require activation." },
+        { "Category": "Travel Booked via Chase Travel", "#1 Best Card": "Chase Sapphire Preferred", "#1 Earn Rate": "5x", "#1 Key Condition / Notes": "5x on Chase Travel bookings; no foreign transaction fee.", "#2 Best Card": "Amazon Prime Visa", "#2 Earn Rate": "5%", "Watch-Out": "Amazon Prime Visa has a 3% foreign transaction fee." },
+        { "Category": "Vacation Rentals (Airbnb/Vrbo)", "#1 Best Card": "Chase Sapphire Preferred", "#1 Earn Rate": "3x", "#1 Key Condition / Notes": "3x at Airbnb, Vrbo, and eligible vacation rentals; no FTF.", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "Verify platform MCC if booking through a third party." },
         { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter.", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
       ],
       merchantOverrides: [
@@ -236,7 +347,8 @@
       window.speechSynthesis.cancel();
       const holderText = item.holder ? `, ${item.holder}'s card` : "";
       const rateText = item.rate ? `, ${item.rate}` : "";
-      const utter = new SpeechSynthesisUtterance(`Use ${item.bestCard}${rateText}${holderText}.`);
+      const catText = item.inferredCategory ? `, category ${item.inferredCategory}` : "";
+      const utter = new SpeechSynthesisUtterance(`Use ${item.bestCard}${rateText}${holderText}${catText}.`);
       utter.rate = 1.05;
       window.speechSynthesis.speak(utter);
     }
@@ -282,7 +394,7 @@
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
-      recognition.onstart = () => setVoiceUi(true, 'Listening... say a store or category (e.g., "Valencia Car Wash")');
+      recognition.onstart = () => setVoiceUi(true, 'Listening... say a store or category (e.g., "Ralphs")');
       recognition.onresult = (event) => {
         let transcript = "";
         let isFinal = false;
@@ -358,8 +470,6 @@
 
     async function loadPublishedSheetData(forceBust = false) {
       const statusEl = document.getElementById("syncStatus");
-
-      // Show cached or built-in cards immediately so UI is never stuck at 0
       const cached = localStorage.getItem(CACHE_KEY);
       if (cached) {
         try {
@@ -392,11 +502,9 @@
         localStorage.setItem(CACHE_KEY, JSON.stringify(DB));
         updateCardCount();
         statusEl.textContent = "Live Sheet";
-        statusEl.title = "Synced with Google Sheets";
       } catch (err) {
         const reason = err?.name === "AbortError" ? "Timeout" : (err?.message || "Offline");
         statusEl.textContent = `Fallback (${reason})`;
-        statusEl.title = `Using cached/fallback data: ${reason}`;
       }
     }
 
@@ -412,6 +520,52 @@
       return match ? match["Cardholder"] : "";
     }
 
+    function findCategoryRule(needle) {
+      const target = String(needle || "").toLowerCase().trim();
+      if (!target) return null;
+      return DB.categoryRules.find(r => (r["Category"] || "").toLowerCase().includes(target)) || null;
+    }
+
+    function inferCategoryFromQuery(queryLower) {
+      // 1. Check known merchant & keyword clues
+      for (const clue of MERCHANT_CATEGORY_CLUES) {
+        const hit = clue.keywords.some(kw => {
+          const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          // Word boundary match for short tokens like "ev", "gas", "76"
+          if (kw.length <= 3) {
+            return new RegExp(`(^|\\b|\\s)${escaped}(\\b|\\s|$)`, "i").test(queryLower);
+          }
+          return queryLower.includes(kw);
+        });
+        if (hit) {
+          const rule = findCategoryRule(clue.categoryMatch);
+          if (rule) {
+            return {
+              rule,
+              categoryLabel: rule["Category"] || clue.label,
+              reason: `${clue.reason} for "${queryLower}"`
+            };
+          }
+        }
+      }
+
+      // 2. Check words directly against Category_Rules and card bonus text
+      const tokens = queryLower.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
+      for (const rule of DB.categoryRules) {
+        const catLower = (rule["Category"] || "").toLowerCase();
+        const notesLower = (rule["#1 Key Condition / Notes"] || "").toLowerCase();
+        if (tokens.some(t => catLower.includes(t) || notesLower.includes(t))) {
+          return {
+            rule,
+            categoryLabel: rule["Category"],
+            reason: `Matched category/rule keywords for "${queryLower}"`
+          };
+        }
+      }
+
+      return null;
+    }
+
     function quickQuery(text) {
       document.getElementById("queryInput").value = text;
       lookup(false);
@@ -422,6 +576,7 @@
       if (!raw) return;
       const q = cleanSpokenPhrase(raw).toLowerCase();
 
+      // 1. Explicit Merchant Overrides
       const sortedOverrides = [...DB.merchantOverrides].sort((a, b) =>
         (b["Merchant Name"] || "").length - (a["Merchant Name"] || "").length
       );
@@ -431,6 +586,8 @@
         if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || (q.length >= 4 && term.includes(q))))) {
           const res = {
             source: "Merchant Override",
+            inferredCategory: "",
+            isFallback: false,
             bestCard: m["Best Card"],
             rate: m["Effective Rate"],
             holder: findCardholder(m["Best Card"]),
@@ -444,12 +601,15 @@
         }
       }
 
+      // 2. Direct Category_Rules match
       for (const r of DB.categoryRules) {
         const cat = (r["Category"] || "").toLowerCase();
         const words = cat.split(/[\/(),&]+/).map(s => s.trim()).filter(w => w.length > 2);
         if (q.includes(cat) || words.some(w => q.includes(w))) {
           const res = {
             source: "Category Rule",
+            inferredCategory: r["Category"],
+            isFallback: false,
             bestCard: r["#1 Best Card"],
             rate: r["#1 Earn Rate"],
             holder: findCardholder(r["#1 Best Card"]),
@@ -463,14 +623,39 @@
         }
       }
 
+      // 3. Smart Merchant -> Category Inference before falling back to Catch-All
+      const inferred = inferCategoryFromQuery(q);
+      if (inferred && inferred.rule) {
+        const r = inferred.rule;
+        const extraNote = `Inferred category: ${inferred.reason}.`;
+        const combinedNotes = r["#1 Key Condition / Notes"] ? `${extraNote} ${r["#1 Key Condition / Notes"]}` : extraNote;
+        const res = {
+          source: "Inferred Category",
+          inferredCategory: inferred.categoryLabel,
+          isFallback: false,
+          bestCard: r["#1 Best Card"],
+          rate: r["#1 Earn Rate"],
+          holder: findCardholder(r["#1 Best Card"]),
+          backup: r["#2 Best Card"] ? `${r["#2 Best Card"]} (${r["#2 Earn Rate"] || ""})` : "",
+          notes: combinedNotes,
+          watchOut: r["Watch-Out"]
+        };
+        renderResult(res);
+        if (fromVoice || speakAloud) speakResult(res);
+        return;
+      }
+
+      // 4. Default Catch-All (when merchant/category cannot be inferred)
       const catchAll = DB.categoryRules.find(r => (r["Category"] || "").toLowerCase().includes("everywhere else")) || {};
       const fallbackRes = {
         source: "Catch-All Default",
+        inferredCategory: "Uncategorized / General Spend",
+        isFallback: true,
         bestCard: catchAll["#1 Best Card"] || "OnePay CashRewards Card",
         rate: catchAll["#1 Earn Rate"] || "3% through Jan 31, 2027",
         holder: findCardholder(catchAll["#1 Best Card"] || "OnePay CashRewards Card"),
         backup: catchAll["#2 Best Card"] ? `${catchAll["#2 Best Card"]} (${catchAll["#2 Earn Rate"] || ""})` : "Citi Double Cash (2%)",
-        notes: catchAll["#1 Key Condition / Notes"] || "No specific merchant or category match; using general catch-all card.",
+        notes: `Could not identify a specific spend category for "${raw}"; using catch-all card.`,
         watchOut: catchAll["Watch-Out"] || ""
       };
       renderResult(fallbackRes);
@@ -478,8 +663,12 @@
     }
 
     function renderResult(item) {
+      const categoryBadge = item.inferredCategory
+        ? `<div class="inferred-pill ${item.isFallback ? "fallback" : ""}">Category: ${item.inferredCategory}</div>`
+        : "";
       document.getElementById("resultBox").innerHTML = `
         <div class="tag">Best Card • ${item.source}</div>
+        ${categoryBadge}
         <div class="card-title">${item.bestCard}</div>
         <div class="earn-line">${item.rate || ""}${item.holder ? " • " + item.holder : ""}</div>
         ${item.backup ? `<div class="row"><strong>Runner-up:</strong> ${item.backup}</div>` : ""}
