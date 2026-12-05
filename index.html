@@ -16,6 +16,8 @@
       --accent: #1d4ed8;
       --accent-soft: #eff6ff;
       --teal: #0f766e;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
       --warn-bg: #fef3c7;
       --warn-text: #92400e;
       --border: #e2e8f0;
@@ -23,19 +25,40 @@
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
     .app { max-width: 540px; margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
     h1 { font-size: 1.4rem; margin: 0; }
+    .header-right { display: flex; align-items: center; gap: 8px; }
     .status { font-size: 0.78rem; color: var(--muted); }
+    .btn-tts {
+      padding: 5px 10px; font-size: 0.8rem; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    }
+    .btn-tts.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
     .search-row { display: flex; gap: 8px; }
     input {
-      flex: 1; padding: 12px 14px; font-size: 1rem;
+      flex: 1; min-width: 0; padding: 12px 14px; font-size: 1rem;
       border: 1px solid #cbd5e1; border-radius: 12px; background: var(--surface);
     }
-    button {
-      border: none; border-radius: 12px; font-weight: 600; cursor: pointer;
-    }
+    button { border: none; border-radius: 12px; font-weight: 600; cursor: pointer; }
     .btn-primary { padding: 12px 16px; font-size: 1rem; background: var(--accent); color: #fff; }
-    .btn-mic { padding: 12px 14px; font-size: 1rem; background: var(--surface); border: 1px solid #cbd5e1; }
+    .btn-mic {
+      padding: 12px 14px; font-size: 1.1rem; background: var(--surface);
+      border: 1px solid #cbd5e1; transition: all 0.15s ease;
+    }
+    .btn-mic.listening {
+      background: var(--danger-soft); border-color: var(--danger); color: var(--danger);
+      animation: pulse 1.2s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+      70% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+    }
+    .voice-banner {
+      display: none; margin-top: 8px; padding: 8px 12px; border-radius: 10px;
+      background: var(--danger-soft); color: var(--danger); font-size: 0.85rem; font-weight: 500;
+    }
+    .voice-banner.show { display: block; }
     .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
     .pill {
       padding: 7px 12px; font-size: 0.85rem; background: var(--surface);
@@ -60,20 +83,24 @@
   <div class="app">
     <header>
       <h1>💳 Which Card?</h1>
-      <span id="syncStatus" class="status">Ready</span>
+      <div class="header-right">
+        <button id="ttsToggle" class="btn-tts" onclick="toggleTts()" title="Speak result aloud">🔇 Voice Out</button>
+        <span id="syncStatus" class="status">Ready</span>
+      </div>
     </header>
 
     <div class="search-row">
       <input
         id="queryInput"
         type="text"
-        placeholder="Where are you shopping? (e.g., Valencia Car Wash)"
+        placeholder="Say or type where you're shopping..."
         autofocus
         onkeydown="if(event.key==='Enter') lookup()"
       />
-      <button class="btn-mic" title="Voice input" onclick="startVoice()">🎤</button>
+      <button id="micBtn" class="btn-mic" title="Voice input" onclick="toggleVoice()">🎤</button>
       <button class="btn-primary" onclick="lookup()">Check</button>
     </div>
+    <div id="voiceBanner" class="voice-banner">Listening... speak the store or category name</div>
 
     <div class="pills">
       <button class="pill" onclick="quickQuery('Groceries')">Groceries</button>
@@ -86,13 +113,11 @@
     </div>
 
     <div id="resultBox" class="result-card">
-      <div class="row">Enter a merchant or tap a quick category above to see which card to use.</div>
+      <div class="row">Tap 🎤 and say a merchant (e.g., <em>"Valencia Car Wash"</em>) or tap a category above.</div>
     </div>
   </div>
 
   <script>
-    // Paste your published Google Sheet CSV export URLs here once published via File > Share > Publish to web.
-    // Leave blank to use the embedded fallback snapshot immediately.
     const CSV_URLS = {
       cards: "",
       categoryRules: "",
@@ -182,6 +207,114 @@
     };
 
     let DB = structuredClone(FALLBACK_DATA);
+    let recognition = null;
+    let isListening = false;
+    let speakAloud = false;
+
+    function toggleTts() {
+      speakAloud = !speakAloud;
+      const btn = document.getElementById('ttsToggle');
+      btn.textContent = speakAloud ? '🔊 Voice Out' : '🔇 Voice Out';
+      btn.classList.toggle('active', speakAloud);
+      if (!speakAloud && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
+
+    function speakResult(item) {
+      if (!speakAloud || !('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const holderText = item.holder ? `, ${item.holder}'s card` : '';
+      const rateText = item.rate ? `, ${item.rate}` : '';
+      const utter = new SpeechSynthesisUtterance(`Use ${item.bestCard}${rateText}${holderText}.`);
+      utter.rate = 1.05;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function cleanSpokenPhrase(text) {
+      return text
+        .replace(/[?.!,]+$/g, '')
+        .replace(/^(which|what)\s+card\s+(should\s+i|do\s+i|to)\s+use\s+(at|for|on)\s+/i, '')
+        .replace(/^(i'm|i am|we're|we are)\s+(shopping\s+)?(at|in)\s+/i, '')
+        .replace(/^(shopping\s+at|paying\s+at|buying\s+at)\s+/i, '')
+        .trim();
+    }
+
+    function setVoiceUi(active, message) {
+      isListening = active;
+      const btn = document.getElementById('micBtn');
+      const banner = document.getElementById('voiceBanner');
+      btn.classList.toggle('listening', active);
+      btn.textContent = active ? '⏹️' : '🎤';
+      if (message) {
+        banner.textContent = message;
+        banner.classList.add('show');
+      } else {
+        banner.classList.remove('show');
+      }
+    }
+
+    function toggleVoice() {
+      if (isListening && recognition) {
+        recognition.stop();
+        setVoiceUi(false, '');
+        return;
+      }
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        const input = document.getElementById('queryInput');
+        input.focus();
+        setVoiceUi(false, 'In-app speech not supported here — tap the microphone on your phone keyboard.');
+        return;
+      }
+
+      recognition = new SpeechRecognition();
+      recognition.lang = 'en-US';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setVoiceUi(true, 'Listening... say a store or category (e.g., "Valencia Car Wash")');
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = '';
+        let isFinal = false;
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) isFinal = true;
+        }
+        const cleaned = cleanSpokenPhrase(transcript);
+        document.getElementById('queryInput').value = cleaned;
+        if (isFinal) {
+          setVoiceUi(false, '');
+          lookup(true);
+        } else {
+          setVoiceUi(true, `Hearing: "${cleaned}"...`);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        const msg = event.error === 'not-allowed'
+          ? 'Microphone permission blocked. Allow mic access in browser site settings.'
+          : event.error === 'no-speech'
+            ? 'No speech heard. Tap 🎤 and try again.'
+            : `Voice input error (${event.error}). Use your keyboard mic or type below.`;
+        setVoiceUi(false, msg);
+      };
+
+      recognition.onend = () => {
+        if (isListening) setVoiceUi(false, '');
+      };
+
+      try {
+        recognition.start();
+      } catch (err) {
+        setVoiceUi(false, 'Could not start microphone. Tap again or type below.');
+      }
+    }
 
     function parseCsv(text) {
       const rows = [];
@@ -219,11 +352,11 @@
     async function loadPublishedSheetData() {
       const statusEl = document.getElementById('syncStatus');
       if (!CSV_URLS.cards && !CSV_URLS.categoryRules && !CSV_URLS.merchantOverrides) {
-        statusEl.textContent = 'Offline/Snapshot';
+        statusEl.textContent = 'Snapshot';
         return;
       }
       try {
-        statusEl.textContent = 'Syncing sheet...';
+        statusEl.textContent = 'Syncing...';
         const [cRes, rRes, mRes] = await Promise.all([
           CSV_URLS.cards ? fetch(CSV_URLS.cards) : null,
           CSV_URLS.categoryRules ? fetch(CSV_URLS.categoryRules) : null,
@@ -234,7 +367,7 @@
         if (mRes && mRes.ok) DB.merchantOverrides = parseCsv(await mRes.text());
         statusEl.textContent = 'Live Sheet';
       } catch (err) {
-        statusEl.textContent = 'Snapshot fallback';
+        statusEl.textContent = 'Snapshot';
       }
     }
 
@@ -247,20 +380,19 @@
 
     function quickQuery(text) {
       document.getElementById('queryInput').value = text;
-      lookup();
+      lookup(false);
     }
 
-    function lookup() {
+    function lookup(fromVoice = false) {
       const raw = document.getElementById('queryInput').value.trim();
       if (!raw) return;
-      const q = raw.toLowerCase();
+      const q = cleanSpokenPhrase(raw).toLowerCase();
 
-      // 1. Merchant Overrides
       for (const m of DB.merchantOverrides) {
         const name = (m['Merchant Name'] || '').toLowerCase();
         const aliases = (m['Keywords / Aliases'] || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
         if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || term.includes(q)))) {
-          renderResult({
+          const res = {
             source: 'Merchant Override',
             bestCard: m['Best Card'],
             rate: m['Effective Rate'],
@@ -268,17 +400,18 @@
             backup: m['Backup Card'],
             notes: m['MCC / Category Note'],
             watchOut: ''
-          });
+          };
+          renderResult(res);
+          if (fromVoice || speakAloud) speakResult(res);
           return;
         }
       }
 
-      // 2. Category Rules
       for (const r of DB.categoryRules) {
         const cat = (r['Category'] || '').toLowerCase();
         const words = cat.split(/[\/(),&]+/).map(s => s.trim()).filter(w => w.length > 2);
         if (q.includes(cat) || words.some(w => q.includes(w))) {
-          renderResult({
+          const res = {
             source: 'Category Rule',
             bestCard: r['#1 Best Card'],
             rate: r['#1 Earn Rate'],
@@ -286,14 +419,15 @@
             backup: r['#2 Best Card'] ? `${r['#2 Best Card']} (${r['#2 Earn Rate'] || ''})` : '',
             notes: r['#1 Key Condition / Notes'],
             watchOut: r['Watch-Out']
-          });
+          };
+          renderResult(res);
+          if (fromVoice || speakAloud) speakResult(res);
           return;
         }
       }
 
-      // 3. Default Catch-All
       const catchAll = DB.categoryRules.find(r => (r['Category'] || '').toLowerCase().includes('everywhere else')) || {};
-      renderResult({
+      const fallbackRes = {
         source: 'Catch-All Default',
         bestCard: catchAll['#1 Best Card'] || 'OnePay CashRewards Card',
         rate: catchAll['#1 Earn Rate'] || '3% through Jan 31, 2027',
@@ -301,7 +435,9 @@
         backup: catchAll['#2 Best Card'] ? `${catchAll['#2 Best Card']} (${catchAll['#2 Earn Rate'] || ''})` : 'Citi Double Cash (2%)',
         notes: 'No specific merchant or category match; using general catch-all card.',
         watchOut: catchAll['Watch-Out'] || ''
-      });
+      };
+      renderResult(fallbackRes);
+      if (fromVoice || speakAloud) speakResult(fallbackRes);
     }
 
     function renderResult(item) {
@@ -313,21 +449,6 @@
         ${item.notes ? `<div class="row">${item.notes}</div>` : ''}
         ${item.watchOut ? `<div class="warn"><strong>Watch-out:</strong> ${item.watchOut}</div>` : ''}
       `;
-    }
-
-    function startVoice() {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        alert('Voice dictation is not supported in this browser; use your keyboard mic.');
-        return;
-      }
-      const rec = new SpeechRecognition();
-      rec.lang = 'en-US';
-      rec.onresult = (e) => {
-        document.getElementById('queryInput').value = e.results[0][0].transcript;
-        lookup();
-      };
-      rec.start();
     }
 
     loadPublishedSheetData();
