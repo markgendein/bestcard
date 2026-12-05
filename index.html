@@ -4,13 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <meta name="theme-color" content="#1e3a8a" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Which Card?" />
   <title>Which Card?</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%231e3a8a'/%3E%3Crect x='20' y='34' width='88' height='60' rx='10' fill='%233b82f6'/%3E%3Crect x='20' y='48' width='88' height='12' fill='%230f172a'/%3E%3Crect x='30' y='72' width='26' height='10' rx='3' fill='%23fbbf24'/%3E%3C/svg%3E" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%231e3a8a'/%3E%3Crect x='20' y='34' width='88' height='60' rx='10' fill='%233b82f6'/%3E%3Crect x='20' y='48' width='88' height='12' fill='%230f172a'/%3E%3Crect x='30' y='72' width='26' height='10' rx='3' fill='%23fbbf24'/%3E%3C/svg%3E" />
-  <link rel="manifest" id="appManifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <style>
     :root {
       --bg: #f4f6fb;
@@ -70,7 +71,7 @@
       background: var(--danger-soft); color: var(--danger); font-size: 0.85rem; font-weight: 500;
     }
     .voice-banner.show { display: block; }
-    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
     .pill {
       padding: 7px 12px; font-size: 0.84rem; font-weight: 600; background: var(--surface);
       border: 1px solid var(--border); border-radius: 999px; color: var(--text); cursor: pointer;
@@ -81,11 +82,13 @@
       border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
       margin-bottom: 12px;
     }
+    .wallet-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .tag { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
     .card-title { font-size: 1.3rem; font-weight: 700; margin: 6px 0 4px; }
-    .wallet-title { font-size: 1.08rem; font-weight: 700; margin: 4px 0; }
+    .wallet-title { font-size: 1.1rem; font-weight: 700; margin: 3px 0; }
     .earn-line { font-size: 1.02rem; font-weight: 600; color: var(--teal); margin-bottom: 8px; }
     .row { font-size: 0.9rem; color: #334155; margin-top: 7px; line-height: 1.45; }
+    .muted-note { font-size: 0.84rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
     .warn {
       margin-top: 12px; padding: 10px 12px; border-radius: 10px;
       background: var(--warn-bg); color: var(--warn-text); font-size: 0.85rem; line-height: 1.4;
@@ -95,6 +98,8 @@
       font-size: 0.75rem; font-weight: 600; padding: 3px 8px; border-radius: 6px;
       background: #f1f5f9; color: #334155;
     }
+    .badge.holder { background: var(--accent-soft); color: var(--accent); }
+    .wallet-summary { font-size: 0.82rem; color: var(--muted); margin-bottom: 10px; }
   </style>
 </head>
 <body>
@@ -145,36 +150,30 @@
       </div>
     </div>
 
-    <!-- VIEW 2: ALL CARDS -->
+    <!-- VIEW 2: ALL CARDS BROWSE & FILTER -->
     <div id="viewWallet" class="view">
+      <div class="search-row">
+        <input
+          id="walletSearch"
+          type="text"
+          placeholder="Filter cards by name, category, or perk (e.g., dining, 5%, hotel)..."
+          oninput="renderWallet()"
+        />
+      </div>
       <div class="pills" id="walletFilters">
         <button class="pill selected" onclick="setWalletFilter('ALL', this)">All</button>
         <button class="pill" onclick="setWalletFilter('Mark', this)">Mark</button>
         <button class="pill" onclick="setWalletFilter('Yael', this)">Yael</button>
         <button class="pill" onclick="setWalletFilter('COSTCO', this)">Costco OK</button>
         <button class="pill" onclick="setWalletFilter('NOFTF', this)">No FTF</button>
+        <button class="pill" onclick="setWalletFilter('NOAF', this)">$0 Fee</button>
       </div>
+      <div id="walletSummary" class="wallet-summary"></div>
       <div id="walletList"></div>
     </div>
   </div>
 
   <script>
-    // Inject inline Web App Manifest for clean home-screen installation
-    (function injectManifest() {
-      const iconSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%231e3a8a'/%3E%3Crect x='20' y='34' width='88' height='60' rx='10' fill='%233b82f6'/%3E%3Crect x='20' y='48' width='88' height='12' fill='%230f172a'/%3E%3Crect x='30' y='72' width='26' height='10' rx='3' fill='%23fbbf24'/%3E%3C/svg%3E";
-      const manifest = {
-        name: "Which Card? — Household Rewards",
-        short_name: "Which Card?",
-        start_url: "./",
-        display: "standalone",
-        background_color: "#f4f6fb",
-        theme_color: "#1e3a8a",
-        icons: [{ src: iconSvg, sizes: "192x192 512x512", type: "image/svg+xml" }]
-      };
-      const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
-      document.getElementById("appManifest").href = URL.createObjectURL(blob);
-    })();
-
     const CSV_URLS = {
       cards: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=0&single=true&output=csv",
       categoryRules: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=1808788096&single=true&output=csv",
@@ -265,3 +264,244 @@
         }
         const cleaned = cleanSpokenPhrase(transcript);
         document.getElementById("queryInput").value = cleaned;
+        if (isFinal) {
+          setVoiceUi(false, "");
+          lookup(true);
+        } else {
+          setVoiceUi(true, `Hearing: "${cleaned}"...`);
+        }
+      };
+      recognition.onerror = (event) => {
+        const msg = event.error === "not-allowed"
+          ? "Microphone permission blocked. Allow mic access in browser site settings."
+          : event.error === "no-speech"
+            ? "No speech heard. Tap 🎤 and try again."
+            : `Voice input error (${event.error}). Use your keyboard mic or type below.`;
+        setVoiceUi(false, msg);
+      };
+      recognition.onend = () => { if (isListening) setVoiceUi(false, ""); };
+      try { recognition.start(); } catch (err) { setVoiceUi(false, "Could not start microphone. Tap again."); }
+    }
+
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], cur = "", inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') { cur += '"'; i++; }
+          else if (ch === '"') { inQuotes = false; }
+          else { cur += ch; }
+        } else {
+          if (ch === '"') { inQuotes = true; }
+          else if (ch === ",") { row.push(cur.trim()); cur = ""; }
+          else if (ch === "\n" || ch === "\r") {
+            if (ch === "\r" && next === "\n") i++;
+            row.push(cur.trim());
+            if (row.some(Boolean)) rows.push(row);
+            row = []; cur = "";
+          } else { cur += ch; }
+        }
+      }
+      if (cur.length || row.length) {
+        row.push(cur.trim());
+        if (row.some(Boolean)) rows.push(row);
+      }
+      if (rows.length < 2) return [];
+      const headers = rows[0];
+      return rows.slice(1).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => { if (h) obj[h] = r[idx] ?? ""; });
+        return obj;
+      });
+    }
+
+    async function loadPublishedSheetData(forceBust = false) {
+      const statusEl = document.getElementById("syncStatus");
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        try {
+          DB = JSON.parse(cached);
+          updateCardCount();
+          statusEl.textContent = "Cached";
+        } catch (e) {}
+      }
+
+      try {
+        statusEl.textContent = "Syncing...";
+        const bust = forceBust ? `&_t=${Date.now()}` : "";
+        const [cRes, rRes, mRes] = await Promise.all([
+          fetch(CSV_URLS.cards + bust),
+          fetch(CSV_URLS.categoryRules + bust),
+          fetch(CSV_URLS.merchantOverrides + bust)
+        ]);
+        if (!cRes.ok || !rRes.ok || !mRes.ok) throw new Error("Fetch failed");
+        const cards = parseCsv(await cRes.text()).filter(c => c["Card Name"]);
+        const categoryRules = parseCsv(await rRes.text()).filter(r => r["Category"]);
+        const merchantOverrides = parseCsv(await mRes.text()).filter(m => m["Merchant Name"]);
+
+        DB = { cards, categoryRules, merchantOverrides };
+        localStorage.setItem(CACHE_KEY, JSON.stringify(DB));
+        updateCardCount();
+        statusEl.textContent = "Live Sheet";
+      } catch (err) {
+        statusEl.textContent = DB.cards.length ? "Offline Cache" : "Sync Error";
+      }
+    }
+
+    function updateCardCount() {
+      document.getElementById("cardCount").textContent = DB.cards.length;
+      if (document.getElementById("viewWallet").classList.contains("active")) renderWallet();
+    }
+
+    function findCardholder(cardName) {
+      if (!cardName) return "";
+      const target = cardName.toLowerCase().trim();
+      const match = DB.cards.find(c => (c["Card Name"] || "").toLowerCase().trim() === target);
+      return match ? match["Cardholder"] : "";
+    }
+
+    function quickQuery(text) {
+      document.getElementById("queryInput").value = text;
+      lookup(false);
+    }
+
+    function lookup(fromVoice = false) {
+      const raw = document.getElementById("queryInput").value.trim();
+      if (!raw) return;
+      const q = cleanSpokenPhrase(raw).toLowerCase();
+
+      const sortedOverrides = [...DB.merchantOverrides].sort((a, b) =>
+        (b["Merchant Name"] || "").length - (a["Merchant Name"] || "").length
+      );
+      for (const m of sortedOverrides) {
+        const name = (m["Merchant Name"] || "").toLowerCase();
+        const aliases = (m["Keywords / Aliases"] || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+        if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || (q.length >= 4 && term.includes(q))))) {
+          const res = {
+            source: "Merchant Override",
+            bestCard: m["Best Card"],
+            rate: m["Effective Rate"],
+            holder: findCardholder(m["Best Card"]),
+            backup: m["Backup Card"],
+            notes: m["MCC / Category Note"],
+            watchOut: ""
+          };
+          renderResult(res);
+          if (fromVoice || speakAloud) speakResult(res);
+          return;
+        }
+      }
+
+      for (const r of DB.categoryRules) {
+        const cat = (r["Category"] || "").toLowerCase();
+        const words = cat.split(/[\/(),&]+/).map(s => s.trim()).filter(w => w.length > 2);
+        if (q.includes(cat) || words.some(w => q.includes(w))) {
+          const res = {
+            source: "Category Rule",
+            bestCard: r["#1 Best Card"],
+            rate: r["#1 Earn Rate"],
+            holder: findCardholder(r["#1 Best Card"]),
+            backup: r["#2 Best Card"] ? `${r["#2 Best Card"]} (${r["#2 Earn Rate"] || ""})` : "",
+            notes: r["#1 Key Condition / Notes"],
+            watchOut: r["Watch-Out"]
+          };
+          renderResult(res);
+          if (fromVoice || speakAloud) speakResult(res);
+          return;
+        }
+      }
+
+      const catchAll = DB.categoryRules.find(r => (r["Category"] || "").toLowerCase().includes("everywhere else")) || {};
+      const fallbackRes = {
+        source: "Catch-All Default",
+        bestCard: catchAll["#1 Best Card"] || "OnePay CashRewards Card",
+        rate: catchAll["#1 Earn Rate"] || "3% through Jan 31, 2027",
+        holder: findCardholder(catchAll["#1 Best Card"] || "OnePay CashRewards Card"),
+        backup: catchAll["#2 Best Card"] ? `${catchAll["#2 Best Card"]} (${catchAll["#2 Earn Rate"] || ""})` : "Citi Double Cash (2%)",
+        notes: catchAll["#1 Key Condition / Notes"] || "No specific merchant or category match; using general catch-all card.",
+        watchOut: catchAll["Watch-Out"] || ""
+      };
+      renderResult(fallbackRes);
+      if (fromVoice || speakAloud) speakResult(fallbackRes);
+    }
+
+    function renderResult(item) {
+      document.getElementById("resultBox").innerHTML = `
+        <div class="tag">Best Card • ${item.source}</div>
+        <div class="card-title">${item.bestCard}</div>
+        <div class="earn-line">${item.rate || ""}${item.holder ? " • " + item.holder : ""}</div>
+        ${item.backup ? `<div class="row"><strong>Runner-up:</strong> ${item.backup}</div>` : ""}
+        ${item.notes ? `<div class="row">${item.notes}</div>` : ""}
+        ${item.watchOut ? `<div class="warn"><strong>Watch-out:</strong> ${item.watchOut}</div>` : ""}
+      `;
+    }
+
+    function setWalletFilter(filter, btnEl) {
+      walletFilter = filter;
+      document.querySelectorAll("#walletFilters .pill").forEach(p => p.classList.remove("selected"));
+      btnEl.classList.add("selected");
+      renderWallet();
+    }
+
+    function renderWallet() {
+      const listEl = document.getElementById("walletList");
+      const summaryEl = document.getElementById("walletSummary");
+      const searchTerm = (document.getElementById("walletSearch")?.value || "").trim().toLowerCase();
+
+      const filtered = DB.cards.filter(c => {
+        if (walletFilter === "Mark" || walletFilter === "Yael") {
+          if ((c["Cardholder"] || "").trim() !== walletFilter) return false;
+        } else if (walletFilter === "COSTCO") {
+          const net = (c["Network"] || "").toLowerCase();
+          if (net !== "visa" && net !== "mastercard") return false;
+        } else if (walletFilter === "NOFTF") {
+          const ftf = (c["Foreign Transaction Fee"] || "").toLowerCase();
+          if (!ftf.includes("none") && !ftf.startsWith("0")) return false;
+        } else if (walletFilter === "NOAF") {
+          const af = String(c["Annual Fee"] ?? "").trim();
+          if (af !== "0" && af !== "$0") return false;
+        }
+
+        if (searchTerm) {
+          const haystack = [
+            c["Card Name"], c["Issuer"], c["Network"], c["Cardholder"],
+            c["Base Earn Rate"], c["Bonus Categories & Multipliers"],
+            c["Merchant-Specific Bonuses"], c["Spending Caps"],
+            c["Annual Credits"], c["Acceptance Restrictions"], c["Best Used For"], c["Notes"]
+          ].map(v => String(v || "").toLowerCase()).join(" ");
+          if (!haystack.includes(searchTerm)) return false;
+        }
+        return true;
+      });
+
+      summaryEl.textContent = `Showing ${filtered.length} of ${DB.cards.length} household cards`;
+
+      listEl.innerHTML = filtered.map(c => {
+        const afDisplay = String(c["Annual Fee"] ?? "0").startsWith("$") ? c["Annual Fee"] : `$${c["Annual Fee"] || 0}`;
+        return `
+          <div class="wallet-card">
+            <div class="tag">${c["Issuer"] || ""}</div>
+            <div class="wallet-title">${c["Card Name"]}</div>
+            <div class="badge-row">
+              ${c["Cardholder"] ? `<span class="badge holder">${c["Cardholder"]}</span>` : ""}
+              <span class="badge">${c["Network"] || ""}</span>
+              <span class="badge">AF: ${afDisplay}</span>
+              <span class="badge">FTF: ${c["Foreign Transaction Fee"] || "N/A"}</span>
+            </div>
+            <div class="row"><strong>Base:</strong> ${c["Base Earn Rate"] || "1%"}</div>
+            ${c["Bonus Categories & Multipliers"] ? `<div class="row"><strong>Bonuses:</strong> ${c["Bonus Categories & Multipliers"]}</div>` : ""}
+            ${c["Merchant-Specific Bonuses"] && c["Merchant-Specific Bonuses"] !== "None" ? `<div class="row"><strong>Merchant Perks:</strong> ${c["Merchant-Specific Bonuses"]}</div>` : ""}
+            ${c["Spending Caps"] && c["Spending Caps"] !== "None" ? `<div class="row"><strong>Cap:</strong> ${c["Spending Caps"]}</div>` : ""}
+            ${c["Annual Credits"] && c["Annual Credits"] !== "None" ? `<div class="row"><strong>Credits:</strong> ${c["Annual Credits"]}</div>` : ""}
+            ${c["Acceptance Restrictions"] ? `<div class="muted-note"><strong>Restrictions:</strong> ${c["Acceptance Restrictions"]}</div>` : ""}
+            ${c["Notes"] && c["Notes"] !== c["Best Used For"] ? `<div class="muted-note"><strong>Notes:</strong> ${c["Notes"]}</div>` : ""}
+          </div>
+        `;
+      }).join("") || '<div class="wallet-card"><div class="row">No cards match your current filter.</div></div>';
+    }
+
+    loadPublishedSheetData();
+  </script>
+</body>
+</html>
