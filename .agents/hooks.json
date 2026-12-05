@@ -1,0 +1,16 @@
+{
+  "allow-devtools-evaluate-script": {
+    "PreToolUse": [
+      {
+        "matcher": "(^|.*[_/:.])evaluate_script$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node allow-evaluate-script.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

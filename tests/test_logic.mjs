@@ -1,0 +1,301 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const INDEX_PATH = path.resolve(__dirname, "..", "index.html");
+
+function createMockElement(id) {
+  const classes = new Set();
+  let _textContent = "";
+  return {
+    id,
+    value: "",
+    get textContent() {
+      return _textContent;
+    },
+    set textContent(v) {
+      _textContent = v == null ? "" : String(v);
+    },
+    innerHTML: "",
+    focused: false,
+    classList: {
+      add: (...names) => names.forEach((n) => classes.add(n)),
+      remove: (...names) => names.forEach((n) => classes.delete(n)),
+      toggle: (name, force) => {
+        if (force === undefined) {
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
+        }
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return Boolean(force);
+      },
+      contains: (name) => classes.has(name),
+    },
+    focus() {
+      this.focused = true;
+    },
+  };
+}
+
+function loadAppContext({ fetchImpl } = {}) {
+  const html = fs.readFileSync(INDEX_PATH, "utf8");
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, "Could not locate <script> block in index.html");
+
+  // Strip the trailing auto-invocation so each test controls initial sync explicitly
+  const scriptSource = scriptMatch[1].replace(/loadPublishedSheetData\(\);\s*$/, "");
+
+  const elements = new Map();
+  for (const id of [
+    "ttsToggle",
+    "syncStatus",
+    "tabLookup",
+    "tabWallet",
+    "cardCount",
+    "viewLookup",
+    "viewWallet",
+    "queryInput",
+    "micBtn",
+    "voiceBanner",
+    "resultBox",
+    "walletSearch",
+    "walletSummary",
+    "walletList",
+  ]) {
+    elements.set(id, createMockElement(id));
+  }
+  elements.get("tabLookup").classList.add("active");
+  elements.get("viewLookup").classList.add("active");
+
+  const filterPills = ["ALL", "Mark", "Yael", "COSTCO", "NOFTF", "NOAF"].map((f) =>
+    createMockElement(`filter-${f}`)
+  );
+  filterPills[0].classList.add("selected");
+
+  const storage = new Map();
+  const spoken = [];
+  let cancelCount = 0;
+
+  const documentMock = {
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, createMockElement(id));
+      return elements.get(id);
+    },
+    querySelectorAll(selector) {
+      if (selector === "#walletFilters .pill") return filterPills;
+      return [];
+    },
+  };
+
+  const windowMock = {
+    speechSynthesis: {
+      cancel() {
+        cancelCount++;
+      },
+      speak(utter) {
+        spoken.push(utter);
+      },
+    },
+  };
+
+  const context = {
+    console,
+    setTimeout,
+    clearTimeout,
+    AbortController,
+    structuredClone,
+    Date,
+    RegExp,
+    JSON,
+    Promise,
+    Error,
+    document: documentMock,
+    window: windowMock,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    SpeechSynthesisUtterance: class {
+      constructor(text) {
+        this.text = text;
+        this.rate = 1;
+      }
+    },
+    fetch:
+      fetchImpl ||
+      (async () => {
+        throw new Error("Offline in unit test");
+      }),
+  };
+
+  vm.createContext(context);
+  vm.runInContext(scriptSource, context, { filename: "index.html" });
+  context.updateCardCount();
+
+  return { context, elements, filterPills, storage, spoken, getCancelCount: () => cancelCount };
+}
+
+test("parseCsv parses headers, quoted commas, escaped quotes, and CRLF", () => {
+  const { context } = loadAppContext();
+  const csv = 'Name,Note,Rate\r\n"Acme, Inc.","Uses ""special"" rate",5%\r\nSimple,Plain,2%\r\n';
+  const rows = context.parseCsv(csv);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].Name, "Acme, Inc.");
+  assert.equal(rows[0].Note, 'Uses "special" rate');
+  assert.equal(rows[1].Rate, "2%");
+  assert.equal(context.parseCsv("OnlyHeader,Col2\n").length, 0);
+});
+
+test("cleanSpokenPhrase strips conversational prefixes and trailing punctuation", () => {
+  const { context } = loadAppContext();
+  assert.equal(context.cleanSpokenPhrase("Which card should I use at Ralphs?"), "Ralphs");
+  assert.equal(context.cleanSpokenPhrase("What card do I use for Costco!"), "Costco");
+  assert.equal(context.cleanSpokenPhrase("I'm shopping at Trader Joe's."), "Trader Joe's");
+  assert.equal(context.cleanSpokenPhrase("paying at Valencia Car Wash."), "Valencia Car Wash");
+});
+
+test("Merchant Overrides take precedence for Costco and Valencia Car Wash", () => {
+  const { context, elements } = loadAppContext();
+
+  context.quickQuery("Costco");
+  let html = elements.get("resultBox").innerHTML;
+  assert.match(html, /Merchant Override/);
+  assert.match(html, /Citi Custom Cash/);
+
+  context.quickQuery("Valencia Car Wash");
+  html = elements.get("resultBox").innerHTML;
+  assert.match(html, /Merchant Override/);
+  assert.match(html, /OnePay CashRewards Card/);
+});
+
+test("Direct Category Rules resolve core spend categories", () => {
+  const { context, elements } = loadAppContext();
+
+  context.quickQuery("Groceries");
+  assert.match(elements.get("resultBox").innerHTML, /Category Rule/);
+  assert.match(elements.get("resultBox").innerHTML, /AAA Daily Advantage/);
+
+  context.quickQuery("Gas & EV Charging");
+  assert.match(elements.get("resultBox").innerHTML, /Sam's Club Mastercard/);
+
+  context.quickQuery("Amazon.com");
+  assert.match(elements.get("resultBox").innerHTML, /Amazon Prime Visa/);
+
+  context.quickQuery("Drugstores");
+  assert.match(elements.get("resultBox").innerHTML, /Chase Freedom Flex/);
+});
+
+test("Merchant-to-Category inference classifies un-overridden merchants", () => {
+  const { context, elements } = loadAppContext();
+
+  const cases = [
+    ["Ralphs", /Inferred Category/, /Groceries \/ Supermarkets/, /AAA Daily Advantage/],
+    ["Chevron", /Inferred Category/, /Gas & EV Charging/, /Sam's Club Mastercard/],
+    ["Starbucks", /Inferred Category/, /Dining \/ Restaurants/, /Chase Freedom Flex/],
+    ["Netflix", /Inferred Category/, /Streaming Services/, /Chase Freedom Flex/],
+  ];
+
+  for (const [query, expectedSource, expectedCat, expectedCard] of cases) {
+    context.quickQuery(query);
+    const html = elements.get("resultBox").innerHTML;
+    assert.match(html, expectedSource, `Source mismatch for ${query}`);
+    assert.match(html, expectedCat, `Category mismatch for ${query}`);
+    assert.match(html, expectedCard, `Card mismatch for ${query}`);
+  }
+
+  context.quickQuery("Airbnb");
+  assert.match(elements.get("resultBox").innerHTML, /Category Rule/);
+  assert.match(elements.get("resultBox").innerHTML, /Chase Sapphire Preferred/);
+});
+
+test("Unknown merchant falls back to Catch-All Default with fallback badge", () => {
+  const { context, elements } = loadAppContext();
+  context.quickQuery("Xyzzy Unknown 999");
+  const html = elements.get("resultBox").innerHTML;
+  assert.match(html, /Catch-All Default/);
+  assert.match(html, /inferred-pill fallback/);
+  assert.match(html, /Uncategorized \/ General Spend/);
+  assert.match(html, /OnePay CashRewards Card/);
+});
+
+test("All Cards tab, filter pills, and text search filter 13 household cards", () => {
+  const { context, elements, filterPills } = loadAppContext();
+
+  context.switchTab("wallet");
+  assert.equal(elements.get("viewWallet").classList.contains("active"), true);
+  assert.equal(elements.get("cardCount").textContent, "13");
+  assert.equal(elements.get("walletSummary").textContent, "Showing 13 of 13 household cards");
+
+  context.setWalletFilter("Yael", filterPills[2]);
+  assert.equal(elements.get("walletSummary").textContent, "Showing 2 of 13 household cards");
+
+  context.setWalletFilter("Mark", filterPills[1]);
+  assert.equal(elements.get("walletSummary").textContent, "Showing 11 of 13 household cards");
+
+  context.setWalletFilter("COSTCO", filterPills[3]);
+  assert.equal(elements.get("walletSummary").textContent, "Showing 11 of 13 household cards");
+
+  context.setWalletFilter("NOFTF", filterPills[4]);
+  assert.equal(elements.get("walletSummary").textContent, "Showing 4 of 13 household cards");
+
+  context.setWalletFilter("NOAF", filterPills[5]);
+  assert.equal(elements.get("walletSummary").textContent, "Showing 12 of 13 household cards");
+
+  context.setWalletFilter("ALL", filterPills[0]);
+  elements.get("walletSearch").value = "Fidelity";
+  context.renderWallet();
+  assert.equal(elements.get("walletSummary").textContent, "Showing 1 of 13 household cards");
+  assert.match(elements.get("walletList").innerHTML, /Fidelity Rewards Visa Signature/);
+});
+
+test("Voice Out toggle updates button state and speaks lookup results", () => {
+  const { context, elements, spoken, getCancelCount } = loadAppContext();
+  const btn = elements.get("ttsToggle");
+
+  context.toggleTts();
+  assert.equal(btn.classList.contains("active"), true);
+  assert.equal(btn.textContent, "🔊 Voice Out");
+
+  context.quickQuery("Ralphs");
+  assert.equal(spoken.length, 1);
+  assert.match(spoken[0].text, /Use AAA Daily Advantage/);
+  assert.match(spoken[0].text, /Mark's card/);
+
+  context.toggleTts();
+  assert.equal(btn.classList.contains("active"), false);
+  assert.equal(btn.textContent, "🔇 Voice Out");
+  assert.ok(getCancelCount() >= 2);
+});
+
+test("loadPublishedSheetData updates DB, cache, and status on live CSV fetch", async () => {
+  const mockCsvs = [
+    "Card Name,Issuer,Network,Annual Fee,Cardholder,Base Earn Rate\nTest Card,Test Bank,Visa,$0,Mark,2% everywhere\n",
+    "Category,#1 Best Card,#1 Earn Rate,#1 Key Condition / Notes,#2 Best Card,#2 Earn Rate,Watch-Out\nEverywhere Else (Catch-All),Test Card,2%,Flat rate,,,\n",
+    "Merchant Name,Keywords / Aliases,Best Card,Effective Rate,Backup Card,MCC / Category Note\nLocal Bakery,bakery,Test Card,2%,None,Test note\n",
+  ];
+  let call = 0;
+  const { context, elements, storage } = loadAppContext({
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => mockCsvs[call++],
+    }),
+  });
+
+  await context.loadPublishedSheetData();
+  assert.equal(elements.get("syncStatus").textContent, "Live Sheet");
+  assert.equal(elements.get("cardCount").textContent, "1");
+  assert.ok(storage.has("which_card_db_v1"));
+
+  context.quickQuery("Local Bakery");
+  assert.match(elements.get("resultBox").innerHTML, /Test Card/);
+});

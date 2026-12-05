@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Which Card? — Browser Test Suite</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #f8fafc; color: #0f172a; }
+    h1 { font-size: 1.4rem; }
+    .summary { padding: 12px 16px; border-radius: 10px; font-weight: 700; margin-bottom: 16px; }
+    .summary.pass { background: #dcfce7; color: #166534; }
+    .summary.fail { background: #fee2e2; color: #991b1b; }
+    .case { padding: 8px 12px; margin-bottom: 6px; border-radius: 8px; background: #fff; border: 1px solid #e2e8f0; display: flex; justify-content: space-between; gap: 12px; }
+    .case.pass .status { color: #166534; font-weight: 700; }
+    .case.fail .status { color: #dc2626; font-weight: 700; }
+    iframe { width: 100%; height: 420px; border: 1px solid #cbd5e1; border-radius: 10px; margin-top: 16px; background: #fff; }
+  </style>
+</head>
+<body>
+  <h1>Which Card? — Browser Unit &amp; Integration Tests</h1>
+  <div id="summary" class="summary">Running tests...</div>
+  <div id="results"></div>
+  <iframe id="appFrame" src="../index.html"></iframe>
+
+  <script>
+    const resultsEl = document.getElementById("results");
+    const summaryEl = document.getElementById("summary");
+    const frame = document.getElementById("appFrame");
+
+    function assert(condition, message) {
+      if (!condition) throw new Error(message || "Assertion failed");
+    }
+
+    function assertEqual(actual, expected, message) {
+      if (actual !== expected) {
+        throw new Error(`${message || "Mismatch"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+      }
+    }
+
+    async function waitForInitialSync(doc, timeoutMs = 8000) {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const status = doc.getElementById("syncStatus")?.textContent || "";
+        if (status && status !== "Starting..." && status !== "Syncing...") return;
+        await new Promise(r => setTimeout(r, 50));
+      }
+    }
+
+    async function runTests() {
+      const win = frame.contentWindow;
+      const doc = frame.contentDocument;
+
+      // Wait for initial async sheet sync to settle, then pin DB to FALLBACK_DB
+      await waitForInitialSync(doc);
+      win.eval("DB = structuredClone(FALLBACK_DB); updateCardCount();");
+
+      const tests = [
+        ["parseCsv parses headers, quoted commas, escaped quotes, and CRLF", () => {
+          const csv = 'Name,Note,Rate\r\n"Acme, Inc.","Uses ""special"" rate",5%\r\nSimple,Plain,2%\r\n';
+          const parsed = win.parseCsv(csv);
+          assertEqual(parsed.length, 2, "Row count");
+          assertEqual(parsed[0].Name, "Acme, Inc.");
+          assertEqual(parsed[0].Note, 'Uses "special" rate');
+          assertEqual(parsed[1].Rate, "2%");
+        }],
+        ["cleanSpokenPhrase strips conversational prefixes and punctuation", () => {
+          assertEqual(win.cleanSpokenPhrase("Which card should I use at Ralphs?"), "Ralphs");
+          assertEqual(win.cleanSpokenPhrase("I'm shopping at Costco!"), "Costco");
+          assertEqual(win.cleanSpokenPhrase("paying at Valencia Car Wash."), "Valencia Car Wash");
+        }],
+        ["Merchant Override resolves Costco to Citi Custom Cash", () => {
+          doc.getElementById("queryInput").value = "Costco";
+          win.lookup(false);
+          const text = doc.getElementById("resultBox").textContent;
+          assert(text.includes("Merchant Override"), "Expected Merchant Override source");
+          assert(text.includes("Citi Custom Cash"), "Expected Citi Custom Cash");
+        }],
+        ["Merchant Override resolves Valencia Car Wash to OnePay CashRewards Card", () => {
+          win.quickQuery("Valencia Car Wash");
+          const text = doc.getElementById("resultBox").textContent;
+          assert(text.includes("OnePay CashRewards Card"), "Expected OnePay CashRewards Card");
+        }],
+        ["Direct Category Rule resolves Groceries to AAA Daily Advantage", () => {
+          win.quickQuery("Groceries");
+          const text = doc.getElementById("resultBox").textContent;
+          assert(text.includes("Category Rule"), "Expected Category Rule source");
+          assert(text.includes("AAA Daily Advantage"), "Expected AAA Daily Advantage");
+        }],
+        ["Merchant inference maps Ralphs to Groceries -> AAA Daily Advantage", () => {
+          win.quickQuery("Ralphs");
+          const html = doc.getElementById("resultBox").innerHTML;
+          assert(html.includes("Inferred Category"), "Expected Inferred Category source");
+          assert(html.includes("Groceries / Supermarkets"), "Expected Groceries category badge");
+          assert(html.includes("AAA Daily Advantage"), "Expected AAA Daily Advantage");
+        }],
+        ["Merchant inference maps Chevron to Gas & EV Charging -> Sam's Club Mastercard", () => {
+          win.quickQuery("Chevron");
+          const text = doc.getElementById("resultBox").textContent;
+          assert(text.includes("Inferred Category"), "Expected Inferred Category source");
+          assert(text.includes("Sam's Club Mastercard"), "Expected Sam's Club Mastercard");
+        }],
+        ["Unknown merchant falls back to Catch-All Default with fallback badge", () => {
+          win.quickQuery("Xyzzy Unknown 999");
+          const box = doc.getElementById("resultBox");
+          assert(box.textContent.includes("Catch-All Default"), "Expected Catch-All Default");
+          assert(box.textContent.includes("OnePay CashRewards Card"), "Expected OnePay CashRewards Card");
+          assert(Boolean(box.querySelector(".inferred-pill.fallback")), "Expected .fallback badge");
+        }],
+        ["All Cards tab shows 13 cards and filters accurately", () => {
+          win.switchTab("wallet");
+          assert(doc.getElementById("viewWallet").classList.contains("active"), "Wallet view should be active");
+          assertEqual(doc.getElementById("cardCount").textContent, "13", "Card count");
+
+          const filterBtns = doc.querySelectorAll("#walletFilters .pill");
+          win.setWalletFilter("Yael", filterBtns[2]);
+          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 2 of 13 household cards");
+
+          win.setWalletFilter("COSTCO", filterBtns[3]);
+          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 11 of 13 household cards");
+
+          win.setWalletFilter("NOFTF", filterBtns[4]);
+          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 4 of 13 household cards");
+
+          win.setWalletFilter("NOAF", filterBtns[5]);
+          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 12 of 13 household cards");
+
+          win.setWalletFilter("ALL", filterBtns[0]);
+          doc.getElementById("walletSearch").value = "Fidelity";
+          win.renderWallet();
+          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 1 of 13 household cards");
+          doc.getElementById("walletSearch").value = "";
+          win.renderWallet();
+          win.switchTab("lookup");
+        }],
+        ["Voice Out toggle updates active state and button label", () => {
+          const btn = doc.getElementById("ttsToggle");
+          const before = btn.classList.contains("active");
+          win.toggleTts();
+          assertEqual(btn.classList.contains("active"), !before);
+          win.toggleTts();
+          assertEqual(btn.classList.contains("active"), before);
+        }]
+      ];
+
+      let passed = 0;
+      let failed = 0;
+      for (const [name, fn] of tests) {
+        const row = document.createElement("div");
+        try {
+          fn();
+          passed++;
+          row.className = "case pass";
+          row.innerHTML = `<span>${name}</span><span class="status">PASS</span>`;
+        } catch (err) {
+          failed++;
+          row.className = "case fail";
+          row.innerHTML = `<span>${name}<br><small>${err.message}</small></span><span class="status">FAIL</span>`;
+        }
+        resultsEl.appendChild(row);
+      }
+
+      summaryEl.textContent = `${passed} passed, ${failed} failed (${tests.length} total)`;
+      summaryEl.className = `summary ${failed === 0 ? "pass" : "fail"}`;
+      document.title = failed === 0 ? `PASS (${passed}/${tests.length})` : `FAIL (${failed})`;
+    }
+
+    frame.addEventListener("load", () => {
+      try {
+        // Accessing contentWindow throws on file:// in Chromium due to opaque origin
+        void frame.contentWindow.location.href;
+        runTests();
+      } catch (err) {
+        summaryEl.className = "summary fail";
+        summaryEl.textContent = "Serve this directory over HTTP (e.g., python -m http.server) to run iframe tests: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
