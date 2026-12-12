@@ -60,9 +60,12 @@ function loadAppContext({ fetchImpl } = {}) {
     "syncStatus",
     "tabLookup",
     "tabWallet",
+    "tabAudit",
     "cardCount",
+    "auditCount",
     "viewLookup",
     "viewWallet",
+    "viewAudit",
     "queryInput",
     "micBtn",
     "voiceBanner",
@@ -70,6 +73,8 @@ function loadAppContext({ fetchImpl } = {}) {
     "walletSearch",
     "walletSummary",
     "walletList",
+    "auditSummary",
+    "auditList",
   ]) {
     elements.set(id, createMockElement(id));
   }
@@ -80,6 +85,11 @@ function loadAppContext({ fetchImpl } = {}) {
     createMockElement(`filter-${f}`)
   );
   filterPills[0].classList.add("selected");
+
+  const auditPills = ["WRONG", "REVIEW", "BACKUP", "ALL"].map((f) =>
+    createMockElement(`audit-${f}`)
+  );
+  auditPills[0].classList.add("selected");
 
   const storage = new Map();
   const spoken = [];
@@ -92,6 +102,7 @@ function loadAppContext({ fetchImpl } = {}) {
     },
     querySelectorAll(selector) {
       if (selector === "#walletFilters .pill") return filterPills;
+      if (selector === "#auditFilters .pill") return auditPills;
       return [];
     },
   };
@@ -142,7 +153,7 @@ function loadAppContext({ fetchImpl } = {}) {
   vm.runInContext(scriptSource, context, { filename: "index.html" });
   context.updateCardCount();
 
-  return { context, elements, filterPills, storage, spoken, getCancelCount: () => cancelCount };
+  return { context, elements, filterPills, auditPills, storage, spoken, getCancelCount: () => cancelCount };
 }
 
 test("parseCsv parses headers, quoted commas, escaped quotes, and CRLF", () => {
@@ -281,25 +292,39 @@ test("Voice Out toggle updates button state and speaks lookup results", () => {
   assert.ok(getCancelCount() >= 2);
 });
 
-test("loadPublishedSheetData updates DB, cache, and status on live CSV fetch", async () => {
+test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CSV fetch", async () => {
   const mockCsvs = [
     "Card Name,Issuer,Network,Annual Fee,Cardholder,Base Earn Rate\nTest Card,Test Bank,Visa,$0,Mark,2% everywhere\n",
     "Category,#1 Best Card,#1 Earn Rate,#1 Key Condition / Notes,#2 Best Card,#2 Earn Rate,Watch-Out\nEverywhere Else (Catch-All),Test Card,2%,Flat rate,,,\n",
     "Merchant Name,Keywords / Aliases,Best Card,Effective Rate,Backup Card,MCC / Category Note\nLocal Bakery,bakery,Test Card,2%,None,Test note\n",
+    "Date,Amount,Merchant,Matched Category,Card Used,Cardholder,Recommended Card,Recommended Rate,Status,Notes,Audited At\n2026-12-04,$2.78,CVS,CVS Pharmacy,Discover It,Yael,Chase Freedom Flex,3%,Wrong Card,Use Freedom Flex,2026-12-12 13:40\n2026-12-11,$18.66,Katsu Bar,Dining / Restaurants,Discover It,Yael,Chase Freedom Flex,7%,Backup OK,Used backup,2026-12-12 13:40\n",
   ];
   let call = 0;
-  const { context, elements, storage } = loadAppContext({
+  const { context, elements, auditPills, storage } = loadAppContext({
     fetchImpl: async () => ({
       ok: true,
-      text: async () => mockCsvs[call++],
+      text: async () => mockCsvs[call++] || "",
     }),
   });
 
   await context.loadPublishedSheetData();
   assert.equal(elements.get("syncStatus").textContent, "Live Sheet");
   assert.equal(elements.get("cardCount").textContent, "1");
+  assert.equal(elements.get("auditCount").textContent, "1");
   assert.ok(storage.has("which_card_db_v1"));
 
   context.quickQuery("Local Bakery");
   assert.match(elements.get("resultBox").innerHTML, /Test Card/);
+
+  context.switchTab("audit");
+  assert.equal(elements.get("viewAudit").classList.contains("active"), true);
+  assert.match(elements.get("auditSummary").textContent, /Showing 1 of 2 audited charges/);
+  assert.match(elements.get("auditList").innerHTML, /CVS/);
+
+  context.setAuditFilter("BACKUP", auditPills[2]);
+  assert.match(elements.get("auditSummary").textContent, /Showing 1 of 2 audited charges/);
+  assert.match(elements.get("auditList").innerHTML, /Katsu Bar/);
+
+  context.setAuditFilter("ALL", auditPills[3]);
+  assert.match(elements.get("auditSummary").textContent, /Showing 2 of 2 audited charges/);
 });

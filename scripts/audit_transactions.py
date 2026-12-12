@@ -1,0 +1,683 @@
+"""Audit recent SimpleFIN credit card transactions against Which Card? rules.
+
+Reads the SimpleFIN Access URL from SIMPLEFIN_ACCESS_URL or
+~/.bestcard/simplefin_access_url.txt, fetches recent transactions (or reads a
+saved snapshot with --snapshot), compares each charge against the household's
+Google Sheet rules, and optionally syncs findings to the Audit_Findings tab.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import csv
+import datetime
+import io
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from typing import Any
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+INDEX_HTML = REPO_ROOT / "index.html"
+DEFAULT_SECRET_PATH = pathlib.Path.home() / ".bestcard" / "simplefin_access_url.txt"
+DEFAULT_ACCOUNT_MAP_PATH = pathlib.Path.home() / ".bestcard" / "account_map.json"
+DEFAULT_SPREADSHEET_ID = "1Bv3QU-Ufbz73ZX9ntPx3gPtH3oZMkNfCoG4IqLrQOcI"
+
+AUDIT_HEADERS = [
+    "Date",
+    "Amount",
+    "Merchant",
+    "Matched Category",
+    "Card Used",
+    "Cardholder",
+    "Recommended Card",
+    "Recommended Rate",
+    "Status",
+    "Notes",
+    "Audited At",
+]
+
+SKIP_ACCOUNT_KEYWORDS = (
+    "checking",
+    "savings",
+    "brokerage",
+    "mark_yael (5607)",
+)
+
+SKIP_TXN_KEYWORDS = (
+    "payment thank you",
+    "autopay",
+    "online payment",
+    "automatic payment",
+    "zelle",
+    "venmo",
+    "interest charge",
+    "annual membership fee",
+)
+
+
+def extract_js_literal(script_text: str, const_name: str) -> Any:
+    """Extract a JSON-compatible JS object/array assigned to `const <name> = ...;`."""
+    pattern = rf"const\s+{re.escape(const_name)}\s*=\s*"
+    match = re.search(pattern, script_text)
+    if not match:
+        raise ValueError(f"Could not find const {const_name} in {INDEX_HTML}")
+    start = match.end()
+    opening = script_text[start]
+    closing = "}" if opening == "{" else "]"
+    depth = 0
+    in_str = False
+    quote_char = ""
+    escaped = False
+    for idx in range(start, len(script_text)):
+        ch = script_text[idx]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote_char:
+                in_str = False
+        else:
+            if ch in ('"', "'"):
+                in_str = True
+                quote_char = ch
+            elif ch == opening:
+                depth += 1
+            elif ch == closing:
+                depth -= 1
+                if depth == 0:
+                    raw = script_text[start : idx + 1]
+                    cleaned_lines = [
+                        re.sub(r"^\s*//.*$", "", line) for line in raw.splitlines()
+                    ]
+                    cleaned = "\n".join(cleaned_lines)
+                    cleaned = re.sub(
+                        r"([{\[,]\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*:)",
+                        r'\1"\2"\3',
+                        cleaned,
+                    )
+                    return json.loads(cleaned)
+    raise ValueError(f"Unterminated literal for {const_name}")
+
+
+def load_index_metadata(index_path: pathlib.Path = INDEX_HTML) -> tuple[dict, list, dict]:
+    """Read CSV_URLS, MERCHANT_CATEGORY_CLUES, and FALLBACK_DB from index.html."""
+    html_text = index_path.read_text(encoding="utf-8")
+    csv_urls = extract_js_literal(html_text, "CSV_URLS")
+    clues = extract_js_literal(html_text, "MERCHANT_CATEGORY_CLUES")
+    fallback_db = extract_js_literal(html_text, "FALLBACK_DB")
+    return csv_urls, clues, fallback_db
+
+
+def parse_csv_rows(csv_text: str) -> list[dict[str, str]]:
+    reader = csv.DictReader(io.StringIO(csv_text))
+    rows = []
+    for row in reader:
+        cleaned = {
+            (k.strip() if k else ""): (v.strip() if v else "")
+            for k, v in row.items()
+            if k
+        }
+        if any(cleaned.values()):
+            rows.append(cleaned)
+    return rows
+
+
+def fetch_text(url: str, timeout: int = 20) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "BestCardAudit/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8")
+
+
+def load_rules_db(offline: bool = False) -> tuple[dict[str, list[dict[str, str]]], list[dict]]:
+    csv_urls, clues, fallback_db = load_index_metadata()
+    if offline:
+        return fallback_db, clues
+    try:
+        cards = [
+            r for r in parse_csv_rows(fetch_text(csv_urls["cards"])) if r.get("Card Name")
+        ]
+        rules = [
+            r
+            for r in parse_csv_rows(fetch_text(csv_urls["categoryRules"]))
+            if r.get("Category")
+        ]
+        overrides = [
+            r
+            for r in parse_csv_rows(fetch_text(csv_urls["merchantOverrides"]))
+            if r.get("Merchant Name")
+        ]
+        if cards:
+            return (
+                {
+                    "cards": cards,
+                    "categoryRules": rules or fallback_db["categoryRules"],
+                    "merchantOverrides": overrides or fallback_db["merchantOverrides"],
+                },
+                clues,
+            )
+    except Exception as exc:
+        print(f"Warning: live sheet CSV fetch failed ({exc}); using FALLBACK_DB.", file=sys.stderr)
+    return fallback_db, clues
+
+
+def fetch_simplefin_accounts(access_url: str, days: int = 14) -> dict[str, Any]:
+    parts = urllib.parse.urlsplit(access_url.strip())
+    host = parts.hostname or ""
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    base = urllib.parse.urlunsplit((parts.scheme, host, parts.path.rstrip("/"), "", ""))
+    auth_bytes = f"{parts.username or ''}:{parts.password or ''}".encode("utf-8")
+    auth_hdr = "Basic " + base64.b64encode(auth_bytes).decode("ascii")
+    start_ts = int(
+        (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).timestamp()
+    )
+    url = f"{base}/accounts?start-date={start_ts}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": auth_hdr,
+            "User-Agent": "BestCardAudit/1.0",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def load_account_map(path: pathlib.Path = DEFAULT_ACCOUNT_MAP_PATH) -> dict[str, str]:
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {}
+
+
+def map_account_to_card(account: dict[str, Any], custom_map: dict[str, str]) -> str | None:
+    """Return canonical Card Name from Cards tab, or None to skip non-credit accounts."""
+    acc_id = str(account.get("id") or "")
+    name = str(account.get("name") or "")
+    org_name = str((account.get("org") or {}).get("name") or "")
+    org_domain = str((account.get("org") or {}).get("domain") or "")
+
+    for key in (acc_id, name):
+        if key in custom_map:
+            mapped = custom_map[key]
+            return None if mapped.upper() == "SKIP" else mapped
+
+    combined = f"{name} {org_name} {org_domain}".lower()
+    if any(k in combined for k in SKIP_ACCOUNT_KEYWORDS):
+        return None
+
+    # Exact household card matchers
+    if "aaa" in combined or "comenity" in combined:
+        return "AAA Daily Advantage"
+    if "amazon" in combined and "chase" in combined:
+        return "Amazon Prime Visa"
+    if "blue cash everyday" in combined or ("american express" in combined and "blue cash" in combined):
+        return "Amex Blue Cash Everyday"
+    if "freedom flex" in combined:
+        return "Chase Freedom Flex"
+    if "unlimited" in combined and "chase" in combined:
+        return "Chase Freedom Unlimited"
+    if "freedom" in combined and "chase" in combined:
+        return "Chase Freedom (Legacy)"
+    if "sapphire" in combined and "chase" in combined:
+        return "Chase Sapphire Preferred"
+    if "discover" in combined:
+        return "Discover It"
+    if "bofa" in combined or "bank of america" in combined:
+        return "BofA Custom Cash"
+    if "sam's club" in combined or "sam’s club" in combined or "samsclub" in combined:
+        return "Sam's Club Mastercard"
+    if "custom cash" in combined and "citi" in combined:
+        return "Citi Custom Cash"
+    if "double cash" in combined and "citi" in combined:
+        return "Citi Double Cash"
+    if "fidelity" in combined:
+        return "Fidelity Rewards Visa Signature"
+    if "onepay" in combined:
+        return "OnePay CashRewards Card"
+    return name or acc_id
+
+
+def clean_merchant_text(payee: str, description: str) -> str:
+    """Build a readable merchant label from payee + statement description."""
+    p = (payee or "").strip()
+    d = re.sub(r"\s+", " ", (description or "").strip())
+    if p and len(p) >= 3 and p.lower() not in {"purchase", "pos", "debit", "sole"}:
+        return p
+    return d or p or "Unknown Merchant"
+
+
+def find_cardholder(db: dict, card_name: str) -> str:
+    target = (card_name or "").lower().strip()
+    for c in db.get("cards", []):
+        if (c.get("Card Name") or "").lower().strip() == target:
+            return c.get("Cardholder", "")
+    return ""
+
+
+def find_category_rule(db: dict, needle: str) -> dict[str, str] | None:
+    target = (needle or "").lower().strip()
+    if not target:
+        return None
+    for r in db.get("categoryRules", []):
+        if target in (r.get("Category") or "").lower():
+            return r
+    return None
+
+
+def infer_category(db: dict, clues: list[dict], query_lower: str) -> tuple[dict[str, str], str] | None:
+    for clue in clues:
+        for kw in clue.get("keywords", []):
+            escaped = re.escape(kw)
+            if len(kw) <= 3:
+                hit = bool(re.search(rf"(^|\b|\s){escaped}(\b|\s|$)", query_lower, re.I))
+            else:
+                hit = kw.lower() in query_lower
+            if hit:
+                rule = find_category_rule(db, clue["categoryMatch"])
+                if rule:
+                    return rule, rule.get("Category") or clue.get("label", "")
+
+    # Statement POS prefix fallback: Toast (TST*) is overwhelmingly dining/restaurants
+    if re.search(r"(^|\b)tst\*", query_lower):
+        rule = find_category_rule(db, "dining")
+        if rule:
+            return rule, rule.get("Category", "Dining / Restaurants")
+
+    # Token fallback against category names only (avoid noisy notes matches on bank strings)
+    tokens = [t for t in re.split(r"[^a-z0-9]+", query_lower) if len(t) >= 4]
+    for rule in db.get("categoryRules", []):
+        cat_lower = (rule.get("Category") or "").lower()
+        if any(t in cat_lower for t in tokens):
+            return rule, rule.get("Category", "")
+    return None
+
+
+def recommend_for_merchant(
+    db: dict, clues: list[dict], payee: str, description: str
+) -> dict[str, str]:
+    """Mirror index.html lookup order: Override -> Category Rule -> Inference -> Catch-All."""
+    query = f"{payee or ''} {description or ''}".strip().lower()
+
+    # 1. Explicit Merchant Overrides (longest merchant name first)
+    sorted_overrides = sorted(
+        db.get("merchantOverrides", []),
+        key=lambda m: len(m.get("Merchant Name", "")),
+        reverse=True,
+    )
+    for m in sorted_overrides:
+        name = (m.get("Merchant Name") or "").lower().strip()
+        aliases = [
+            s.strip().lower()
+            for s in (m.get("Keywords / Aliases") or "").split(",")
+            if s.strip()
+        ]
+        terms = [t for t in [name, *aliases] if t and len(t) >= 3]
+        for term in terms:
+            if len(term) <= 3:
+                matched = bool(re.search(rf"(^|\b){re.escape(term)}(\b|$)", query))
+            else:
+                matched = term in query
+            if matched:
+                return {
+                    "source": "Merchant Override",
+                    "category": m.get("Merchant Name", ""),
+                    "bestCard": m.get("Best Card", ""),
+                    "rate": m.get("Effective Rate", ""),
+                    "backupCard": m.get("Backup Card", ""),
+                    "notes": m.get("MCC / Category Note", ""),
+                }
+
+    # 2. Direct Category_Rules match
+    for r in db.get("categoryRules", []):
+        cat = (r.get("Category") or "").lower()
+        words = [
+            w.strip()
+            for w in re.split(r"[/(),&]+", cat)
+            if len(w.strip()) >= 4
+        ]
+        if (cat and cat in query) or any(
+            re.search(rf"(^|\b){re.escape(w)}(\b|$)", query) for w in words
+        ):
+            return {
+                "source": "Category Rule",
+                "category": r.get("Category", ""),
+                "bestCard": r.get("#1 Best Card", ""),
+                "rate": r.get("#1 Earn Rate", ""),
+                "backupCard": r.get("#2 Best Card", ""),
+                "notes": r.get("#1 Key Condition / Notes", ""),
+            }
+
+    # 3. Merchant-to-Category inference
+    inferred = infer_category(db, clues, query)
+    if inferred:
+        r, cat_label = inferred
+        return {
+            "source": "Inferred Category",
+            "category": cat_label,
+            "bestCard": r.get("#1 Best Card", ""),
+            "rate": r.get("#1 Earn Rate", ""),
+            "backupCard": r.get("#2 Best Card", ""),
+            "notes": r.get("#1 Key Condition / Notes", ""),
+        }
+
+    # 4. Catch-All fallback
+    catch_all = (
+        next(
+            (
+                r
+                for r in db.get("categoryRules", [])
+                if "everywhere else" in (r.get("Category") or "").lower()
+            ),
+            {},
+        )
+        or {}
+    )
+    return {
+        "source": "Catch-All Default",
+        "category": "Uncategorized / General Spend",
+        "bestCard": catch_all.get("#1 Best Card", "OnePay CashRewards Card"),
+        "rate": catch_all.get("#1 Earn Rate", "3% through Jan 31, 2027"),
+        "backupCard": catch_all.get("#2 Best Card", "Citi Double Cash"),
+        "notes": "No specific bonus category matched; catch-all card applies.",
+    }
+
+
+def _card_matches_field(card_used: str, field_value: str) -> bool:
+    used = (card_used or "").lower().strip()
+    fld = (field_value or "").lower().strip()
+    if not used or not fld:
+        return False
+    return used == fld or used in fld
+
+
+def _match_offer_credits(txns: list[dict[str, Any]]) -> dict[str, tuple[float, str]]:
+    """Map debit txn IDs to matching targeted offer credits (1-to-1 by closest date/name)."""
+    debits = []
+    credits = []
+    for t in txns:
+        try:
+            amt = float(t.get("amount", 0))
+        except (TypeError, ValueError):
+            continue
+        ts = t.get("transacted_at") or t.get("posted") or 0
+        dt = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date()
+        desc = f"{t.get('payee') or ''} {t.get('description') or ''}".lower()
+        if amt < 0:
+            debits.append((t, abs(amt), dt, desc))
+        elif amt > 0 and ("offer:" in desc or "rebate" in desc):
+            credits.append((t, amt, dt, desc))
+
+    matched: dict[str, tuple[float, str]] = {}
+    for _, c_amt, c_date, c_desc in credits:
+        c_tokens = [
+            tok
+            for tok in re.split(r"[^a-z0-9]+", c_desc.replace("offer:", " "))
+            if len(tok) >= 4 and tok not in {"offer", "credit", "rebate", "chase", "amex"}
+        ]
+        if not c_tokens:
+            continue
+        candidates = []
+        for d_txn, d_amt, d_date, d_desc in debits:
+            d_id = str(d_txn.get("id") or "")
+            if d_id in matched:
+                continue
+            day_diff = abs((c_date - d_date).days)
+            if day_diff > 5:
+                continue
+            if any(tok in d_desc for tok in c_tokens):
+                # Prefer closest date and larger matching charge
+                candidates.append((day_diff, -d_amt, d_id))
+        if candidates:
+            candidates.sort()
+            best_id = candidates[0][2]
+            matched[best_id] = (c_amt, c_desc.strip())
+    return matched
+
+
+def audit_accounts(
+    simplefin_payload: dict[str, Any],
+    db: dict[str, list[dict[str, str]]],
+    clues: list[dict],
+    custom_map: dict[str, str] | None = None,
+    include_pending: bool = False,
+    audited_at: str | None = None,
+) -> list[dict[str, str]]:
+    """Audit all mapped credit card transactions and return structured rows."""
+    custom_map = custom_map or {}
+    known_cards = {c.get("Card Name", "").lower().strip() for c in db.get("cards", [])}
+    stamp = audited_at or datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    findings: list[dict[str, str]] = []
+
+    for acc in simplefin_payload.get("accounts", []):
+        card_used = map_account_to_card(acc, custom_map)
+        if not card_used:
+            continue
+        cardholder = find_cardholder(db, card_used) or "Unknown"
+        txns = acc.get("transactions") or []
+        offer_matches = _match_offer_credits(txns)
+
+        for t in txns:
+            if t.get("pending") and not include_pending:
+                continue
+            try:
+                amount = float(t.get("amount", 0))
+            except (TypeError, ValueError):
+                continue
+            if amount >= 0:
+                # Positive amounts are payments, refunds, or statement credits
+                continue
+
+            payee = str(t.get("payee") or "")
+            desc = str(t.get("description") or "")
+            combined_lower = f"{payee} {desc}".lower()
+            if any(k in combined_lower for k in SKIP_TXN_KEYWORDS):
+                continue
+
+            ts = t.get("transacted_at") or t.get("posted") or 0
+            tx_date = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date()
+            merchant = clean_merchant_text(payee, desc)
+            rec = recommend_for_merchant(db, clues, payee, desc)
+
+            offer_hit = offer_matches.get(str(t.get("id") or ""))
+            if _card_matches_field(card_used, rec["bestCard"]):
+                status = "OK"
+                note = f"Matched {rec['source']}."
+            elif offer_hit:
+                credit_amt, offer_desc = offer_hit
+                status = "OK (Offer)"
+                note = f"Targeted offer credit detected (+${credit_amt:.2f}: {offer_desc}); normal pick is {rec['bestCard']}."
+            elif _card_matches_field(card_used, rec["backupCard"]):
+                status = "Backup OK"
+                note = f"Used #2/backup card; #1 is {rec['bestCard']} ({rec['rate']})."
+            elif card_used.lower().strip() not in known_cards:
+                status = "Review"
+                note = f"'{card_used}' is not in Cards tab yet; recommended {rec['bestCard']} ({rec['rate']})."
+            elif rec["source"] == "Catch-All Default":
+                status = "Review"
+                note = f"Uncategorized merchant — if general spend, use {rec['bestCard']} ({rec['rate']}); add to Merchant_Overrides if bonus category."
+            else:
+                status = "Wrong Card"
+                note = f"{rec['source']} ({rec['category']}): use {rec['bestCard']} ({rec['rate']}) instead of {card_used}."
+
+            findings.append(
+                {
+                    "Date": tx_date.isoformat(),
+                    "Amount": f"${abs(amount):.2f}",
+                    "Merchant": merchant,
+                    "Matched Category": rec["category"],
+                    "Card Used": card_used,
+                    "Cardholder": cardholder,
+                    "Recommended Card": rec["bestCard"],
+                    "Recommended Rate": rec["rate"],
+                    "Status": status,
+                    "Notes": note,
+                    "Audited At": stamp,
+                }
+            )
+
+    # Sort newest date first, then Wrong Card before Backup/OK on the same date
+    status_rank = {"Wrong Card": 0, "Review": 1, "Backup OK": 2, "OK (Offer)": 3, "OK": 4}
+    findings.sort(
+        key=lambda r: (r["Date"], -status_rank.get(r["Status"], 9)),
+        reverse=True,
+    )
+    return findings
+
+
+def build_gsheets_batch(findings: list[dict[str, str]]) -> list[dict[str, Any]]:
+    rows = [AUDIT_HEADERS] + [[r[h] for h in AUDIT_HEADERS] for r in findings]
+    return [
+        {"op": "clear", "range": "Audit_Findings!A2:K500"},
+        {"op": "write", "range": "Audit_Findings!A1", "data": rows},
+    ]
+
+
+def write_findings_to_sheet(
+    findings: list[dict[str, str]],
+    spreadsheet_id: str,
+    batch_file: pathlib.Path,
+) -> None:
+    batch = build_gsheets_batch(findings)
+    batch_file.parent.mkdir(parents=True, exist_ok=True)
+    batch_file.write_text(json.dumps(batch, indent=2), encoding="utf-8")
+
+    gsheets_bin = shutil.which("gsheets")
+    if not gsheets_bin:
+        raise RuntimeError(
+            f"'gsheets' CLI not found on PATH. Batch JSON was written to {batch_file}; "
+            "run from Antigravity or install gsheets CLI to sync automatically."
+        )
+    proc = subprocess.run(
+        [gsheets_bin, "mutate", "batch", spreadsheet_id, "-f", str(batch_file)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"gsheets mutate batch failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
+        )
+    print(proc.stdout.strip())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Audit SimpleFIN transactions against Which Card? rules."
+    )
+    parser.add_argument("--days", type=int, default=14, help="Lookback window in days (default: 14)")
+    parser.add_argument(
+        "--secret-file",
+        type=pathlib.Path,
+        default=DEFAULT_SECRET_PATH,
+        help=f"SimpleFIN Access URL file (default: {DEFAULT_SECRET_PATH})",
+    )
+    parser.add_argument(
+        "--snapshot",
+        type=pathlib.Path,
+        help="Read saved SimpleFIN JSON snapshot instead of calling the live API",
+    )
+    parser.add_argument(
+        "--save-snapshot",
+        type=pathlib.Path,
+        help="Optional path to save the fetched SimpleFIN JSON response",
+    )
+    parser.add_argument(
+        "--offline-rules",
+        action="store_true",
+        help="Use FALLBACK_DB from index.html instead of fetching live CSVs",
+    )
+    parser.add_argument(
+        "--include-pending",
+        action="store_true",
+        help="Include pending transactions in audit",
+    )
+    parser.add_argument(
+        "--write-sheet",
+        action="store_true",
+        help="Sync results to the Audit_Findings tab using gsheets CLI",
+    )
+    parser.add_argument(
+        "--spreadsheet-id",
+        default=DEFAULT_SPREADSHEET_ID,
+        help="Target Google Spreadsheet ID",
+    )
+    parser.add_argument(
+        "--batch-out",
+        type=pathlib.Path,
+        default=pathlib.Path.home() / ".bestcard" / "audit_batch.json",
+        help="Path to write gsheets batch JSON",
+    )
+    parser.add_argument(
+        "--csv-out",
+        type=pathlib.Path,
+        help="Optional local CSV path for audit output",
+    )
+    args = parser.parse_args()
+
+    if args.snapshot:
+        payload = json.loads(args.snapshot.read_text(encoding="utf-8"))
+    else:
+        access_url = os.environ.get("SIMPLEFIN_ACCESS_URL", "").strip()
+        if not access_url and args.secret_file.is_file():
+            access_url = args.secret_file.read_text(encoding="utf-8").strip()
+        if not access_url:
+            raise SystemExit(
+                f"SimpleFIN Access URL not found. Set SIMPLEFIN_ACCESS_URL or run scripts/claim_simplefin.py first."
+            )
+        payload = fetch_simplefin_accounts(access_url, days=args.days)
+        if args.save_snapshot:
+            args.save_snapshot.parent.mkdir(parents=True, exist_ok=True)
+            args.save_snapshot.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    db, clues = load_rules_db(offline=args.offline_rules)
+    custom_map = load_account_map()
+    findings = audit_accounts(
+        payload,
+        db,
+        clues,
+        custom_map=custom_map,
+        include_pending=args.include_pending,
+    )
+
+    counts: dict[str, int] = {}
+    for row in findings:
+        counts[row["Status"]] = counts.get(row["Status"], 0) + 1
+    print(f"Audited {len(findings)} posted credit card charges: {counts}")
+    for row in findings:
+        if row["Status"] != "OK":
+            print(
+                f"  [{row['Status']}] {row['Date']} {row['Amount']:>8} | {row['Merchant']:<26} | "
+                f"Used: {row['Card Used']} -> Best: {row['Recommended Card']} ({row['Recommended Rate']})"
+            )
+
+    if args.csv_out:
+        args.csv_out.parent.mkdir(parents=True, exist_ok=True)
+        with args.csv_out.open("w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=AUDIT_HEADERS)
+            w.writeheader()
+            w.writerows(findings)
+        print(f"Wrote CSV report to {args.csv_out}")
+
+    if args.write_sheet:
+        write_findings_to_sheet(findings, args.spreadsheet_id, args.batch_out)
+    else:
+        batch = build_gsheets_batch(findings)
+        args.batch_out.parent.mkdir(parents=True, exist_ok=True)
+        args.batch_out.write_text(json.dumps(batch, indent=2), encoding="utf-8")
+        print(f"Prepared gsheets batch file at {args.batch_out}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

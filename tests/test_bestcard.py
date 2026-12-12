@@ -141,9 +141,12 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
             "syncStatus",
             "tabLookup",
             "tabWallet",
+            "tabAudit",
             "cardCount",
+            "auditCount",
             "viewLookup",
             "viewWallet",
+            "viewAudit",
             "queryInput",
             "micBtn",
             "voiceBanner",
@@ -152,6 +155,9 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
             "walletFilters",
             "walletSummary",
             "walletList",
+            "auditFilters",
+            "auditSummary",
+            "auditList",
         }
         self.assertTrue(required_ids.issubset(set(self.parser.ids)))
 

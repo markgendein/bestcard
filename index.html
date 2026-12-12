@@ -110,6 +110,16 @@
     }
     .badge.holder { background: var(--accent-soft); color: var(--accent); }
     .wallet-summary { font-size: 0.82rem; color: var(--muted); margin-bottom: 10px; }
+    .audit-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .audit-amount { font-size: 1.05rem; font-weight: 700; color: var(--text); }
+    .status-pill {
+      font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 3px 8px; border-radius: 999px;
+    }
+    .status-pill.wrong { background: var(--danger-soft); color: var(--danger); }
+    .status-pill.review { background: var(--warn-bg); color: var(--warn-text); }
+    .status-pill.backup { background: var(--accent-soft); color: var(--accent); }
+    .status-pill.ok { background: var(--infer-bg); color: var(--infer-text); }
   </style>
 </head>
 <body>
@@ -126,6 +136,7 @@
     <div class="tabs">
       <button id="tabLookup" class="tab-btn active" onclick="switchTab('lookup')">Quick Lookup</button>
       <button id="tabWallet" class="tab-btn" onclick="switchTab('wallet')">All Cards (<span id="cardCount">0</span>)</button>
+      <button id="tabAudit" class="tab-btn" onclick="switchTab('audit')">Audit (<span id="auditCount">0</span>)</button>
     </div>
 
     <!-- VIEW 1: LOOKUP -->
@@ -181,13 +192,26 @@
       <div id="walletSummary" class="wallet-summary"></div>
       <div id="walletList"></div>
     </div>
+
+    <!-- VIEW 3: RECENT TRANSACTION AUDITS -->
+    <div id="viewAudit" class="view">
+      <div class="pills" id="auditFilters">
+        <button class="pill selected" onclick="setAuditFilter('WRONG', this)">Wrong Card</button>
+        <button class="pill" onclick="setAuditFilter('REVIEW', this)">Review</button>
+        <button class="pill" onclick="setAuditFilter('BACKUP', this)">Backup OK</button>
+        <button class="pill" onclick="setAuditFilter('ALL', this)">All</button>
+      </div>
+      <div id="auditSummary" class="wallet-summary"></div>
+      <div id="auditList"></div>
+    </div>
   </div>
 
   <script>
     const CSV_URLS = {
       cards: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=0&single=true&output=csv",
       categoryRules: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=1808788096&single=true&output=csv",
-      merchantOverrides: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=747958967&single=true&output=csv"
+      merchantOverrides: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=747958967&single=true&output=csv",
+      auditFindings: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=2084660315&single=true&output=csv"
     };
 
     // Known merchant / chain / keyword clues mapped to canonical spend categories
@@ -199,7 +223,7 @@
         keywords: [
           "ralphs", "ralph's", "vons", "pavilions", "albertsons", "sprouts",
           "stater bros", "kroger", "food 4 less", "food4less", "winco",
-          "grocery", "groceries", "supermarket", "market", "produce", "deli", "butcher"
+          "grocery", "groceries", "supermarket", "market", "produce", "butcher"
         ]
       },
       {
@@ -219,7 +243,9 @@
         keywords: [
           "restaurant", "diner", "cafe", "coffee", "starbucks", "dunkin",
           "pizza", "burger", "taco", "sushi", "thai", "indian", "mexican",
-          "bbq", "barbecue", "grill", "bistro", "bakery", "ice cream",
+          "bbq", "barbecue", "grill", "bistro", "bakery", "bagel", "deli",
+          "ice cream", "cuisine", "ramen", "katsu", "jamba", "panda express",
+          "carl's jr", "carls jr", "yoshinoya",
           "chipotle", "panera", "chick-fil-a", "mcdonald", "in-n-out",
           "takeout", "delivery", "doordash", "ubereats", "grubhub", "dining"
         ]
@@ -359,12 +385,14 @@
       merchantOverrides: [
         { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% through Jan 31, 2027", "Backup Card": "Citi Double Cash (2%)", "MCC / Category Note": "Car washes usually code as Automotive / Car Wash (non-gas)." },
         { "Merchant Name": "Costco (Warehouse)", "Keywords / Aliases": "costco, costco wholesale, costco warehouse", "Best Card": "AAA Daily Advantage", "Effective Rate": "3% (Visa, up to $500/yr combined cap)", "Backup Card": "Fidelity Rewards Visa Signature (2% Visa)", "MCC / Category Note": "U.S. Costco warehouses accept Visa ONLY in-store (Mastercard works on Costco.com only; Amex & Discover not accepted). Citi Custom Cash excludes wholesale clubs (1% only)." }
-      ]
+      ],
+      auditFindings: []
     };
 
     const CACHE_KEY = "which_card_db_v1";
     let DB = structuredClone(FALLBACK_DB);
     let walletFilter = "ALL";
+    let auditFilter = "WRONG";
     let recognition = null;
     let isListening = false;
     let speakAloud = false;
@@ -372,9 +400,12 @@
     function switchTab(tab) {
       document.getElementById("tabLookup").classList.toggle("active", tab === "lookup");
       document.getElementById("tabWallet").classList.toggle("active", tab === "wallet");
+      document.getElementById("tabAudit").classList.toggle("active", tab === "audit");
       document.getElementById("viewLookup").classList.toggle("active", tab === "lookup");
       document.getElementById("viewWallet").classList.toggle("active", tab === "wallet");
+      document.getElementById("viewAudit").classList.toggle("active", tab === "audit");
       if (tab === "wallet") renderWallet();
+      if (tab === "audit") renderAudit();
     }
 
     function toggleTts() {
@@ -525,22 +556,25 @@
 
       try {
         const bust = forceBust ? `&_t=${Date.now()}` : "";
-        const [cardsCsv, rulesCsv, overridesCsv] = await Promise.all([
+        const [cardsCsv, rulesCsv, overridesCsv, auditCsv] = await Promise.all([
           fetchCsvWithTimeout(CSV_URLS.cards + bust, 6000),
           fetchCsvWithTimeout(CSV_URLS.categoryRules + bust, 6000),
-          fetchCsvWithTimeout(CSV_URLS.merchantOverrides + bust, 6000)
+          fetchCsvWithTimeout(CSV_URLS.merchantOverrides + bust, 6000),
+          fetchCsvWithTimeout(CSV_URLS.auditFindings + bust, 6000).catch(() => "")
         ]);
 
         const cards = parseCsv(cardsCsv).filter(c => c["Card Name"]);
         const categoryRules = parseCsv(rulesCsv).filter(r => r["Category"]);
         const merchantOverrides = parseCsv(overridesCsv).filter(m => m["Merchant Name"]);
+        const auditFindings = auditCsv ? parseCsv(auditCsv).filter(a => a["Merchant"]) : (DB.auditFindings || []);
 
         if (!cards.length) throw new Error("Empty cards CSV");
 
         DB = {
           cards,
           categoryRules: categoryRules.length ? categoryRules : DB.categoryRules,
-          merchantOverrides: merchantOverrides.length ? merchantOverrides : DB.merchantOverrides
+          merchantOverrides: merchantOverrides.length ? merchantOverrides : DB.merchantOverrides,
+          auditFindings
         };
         localStorage.setItem(CACHE_KEY, JSON.stringify(DB));
         updateCardCount();
@@ -551,9 +585,21 @@
       }
     }
 
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
     function updateCardCount() {
       document.getElementById("cardCount").textContent = DB.cards.length;
+      const wrongCount = (DB.auditFindings || []).filter(a => (a["Status"] || "").toLowerCase() === "wrong card").length;
+      const auditCountEl = document.getElementById("auditCount");
+      if (auditCountEl) auditCountEl.textContent = wrongCount;
       if (document.getElementById("viewWallet").classList.contains("active")) renderWallet();
+      if (document.getElementById("viewAudit")?.classList.contains("active")) renderAudit();
     }
 
     function findCardholder(cardName) {
@@ -782,6 +828,59 @@
           </div>
         `;
       }).join("") || '<div class="wallet-card"><div class="row">No cards match your current filter.</div></div>';
+    }
+
+    function setAuditFilter(filter, btnEl) {
+      auditFilter = filter;
+      document.querySelectorAll("#auditFilters .pill").forEach(p => p.classList.remove("selected"));
+      btnEl.classList.add("selected");
+      renderAudit();
+    }
+
+    function renderAudit() {
+      const listEl = document.getElementById("auditList");
+      const summaryEl = document.getElementById("auditSummary");
+      const items = DB.auditFindings || [];
+      const lastAudited = items[0]?.["Audited At"] || "";
+
+      const filtered = items.filter(a => {
+        const st = (a["Status"] || "").toLowerCase();
+        if (auditFilter === "WRONG") return st === "wrong card";
+        if (auditFilter === "REVIEW") return st === "review";
+        if (auditFilter === "BACKUP") return st === "backup ok";
+        return true;
+      });
+
+      const lastText = lastAudited ? ` • Last audited ${lastAudited}` : "";
+      summaryEl.textContent = `Showing ${filtered.length} of ${items.length} audited charges${lastText}`;
+
+      if (!items.length) {
+        listEl.innerHTML = '<div class="wallet-card"><div class="row">No audit findings loaded yet. Run the PC audit script and tap ↻ to refresh.</div></div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(a => {
+        const st = (a["Status"] || "OK");
+        const stLower = st.toLowerCase();
+        const pillClass = stLower === "wrong card" ? "wrong" : stLower === "review" ? "review" : stLower === "backup ok" ? "backup" : "ok";
+        return `
+          <div class="wallet-card">
+            <div class="audit-top">
+              <span class="status-pill ${pillClass}">${escapeHtml(st)}</span>
+              <span class="muted-note" style="margin:0;">${escapeHtml(a["Date"])}</span>
+              <span class="audit-amount">${escapeHtml(a["Amount"])}</span>
+            </div>
+            <div class="card-title" style="font-size:1.1rem;">${escapeHtml(a["Merchant"])}</div>
+            <div class="badge-row">
+              ${a["Cardholder"] ? `<span class="badge holder">${escapeHtml(a["Cardholder"])}</span>` : ""}
+              ${a["Matched Category"] ? `<span class="badge">${escapeHtml(a["Matched Category"])}</span>` : ""}
+            </div>
+            <div class="row"><strong>Used:</strong> ${escapeHtml(a["Card Used"])}</div>
+            <div class="row"><strong>Best:</strong> ${escapeHtml(a["Recommended Card"])}${a["Recommended Rate"] ? ` (${escapeHtml(a["Recommended Rate"])})` : ""}</div>
+            ${a["Notes"] ? `<div class="muted-note">${escapeHtml(a["Notes"])}</div>` : ""}
+          </div>
+        `;
+      }).join("") || '<div class="wallet-card"><div class="row">No audited charges match this filter.</div></div>';
     }
 
     loadPublishedSheetData();
