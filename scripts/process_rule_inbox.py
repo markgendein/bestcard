@@ -1,15 +1,15 @@
-"""Process [WhichCard Rule] exception requests from Gmail or CLI into Merchant_Overrides.
+"""Process WhichCard exception requests from Google Sheet Form Responses, Gmail, or CLI.
 
-Reads unread emails matching `subject:"[WhichCard Rule]" is:unread` from the
-connected Gmail account (default: markgendein@gmail.com) or parses a direct
-`--text` rule such as "Ca Del Sole is a restaurant", resolves the matching card
-from the live Google Sheet rules, and optionally appends/updates the row in
-`Merchant_Overrides` via `gsheets mutate batch`.
+Default mode reads unprocessed rows from `'Form Responses 1'!A1:D200` in the
+shared Google Sheet (populated silently by the PWA via Google Forms), resolves
+each request against the live Cards & Category_Rules tabs, appends/updates
+`Merchant_Overrides`, and marks each processed form row as `Processed`.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -26,6 +26,7 @@ import audit_transactions as audit  # noqa: E402
 
 DEFAULT_GMAIL_ACCOUNT = "markgendein@gmail.com"
 DEFAULT_SPREADSHEET_ID = audit.DEFAULT_SPREADSHEET_ID
+DEFAULT_INBOX_SHEET = "Form Responses 1"
 OVERRIDE_HEADERS = [
     "Merchant Name",
     "Keywords / Aliases",
@@ -61,15 +62,16 @@ def parse_rule_text(
     raw_text: str,
     db: dict[str, list[dict[str, str]]],
     clues: list[dict],
+    details_json: str = "",
 ) -> dict[str, str] | None:
-    """Parse a natural-language exception or PWA email body into a Merchant_Overrides row."""
+    """Parse a natural-language exception (plus optional PWA Details JSON) into a Merchant_Overrides row."""
     text = (raw_text or "").strip()
-    if not text:
+    if not text and not details_json:
         return None
 
-    # If this is a structured PWA email, grab the Request: line first
+    # If this is a structured email body, grab the Request: line first
     req_match = re.search(r"(?im)^Request:\s*(.+)$", text)
-    primary = req_match.group(1).strip() if req_match else text.splitlines()[0].strip()
+    primary = req_match.group(1).strip() if req_match else (text.splitlines()[0].strip() if text else "")
     cleaned = re.sub(r"[?.!]+$", "", primary).strip()
 
     # Pattern 1: "(Always) Use <Card> at/for/on <Merchant>"
@@ -100,44 +102,59 @@ def parse_rule_text(
             cleaned,
             re.I,
         )
-    if not m:
-        return None
 
-    merchant = re.sub(r"\s+", " ", m.group(1).strip())
-    target = m.group(2).strip()
-    if not merchant or not target:
-        return None
+    if m:
+        merchant = re.sub(r"\s+", " ", m.group(1).strip())
+        target = m.group(2).strip()
+        if merchant and target:
+            card = find_card_fuzzy(db, target)
+            if card:
+                return {
+                    "Merchant Name": merchant,
+                    "Keywords / Aliases": merchant.lower(),
+                    "Best Card": card["Card Name"],
+                    "Effective Rate": card.get("Base Earn Rate", "See card details"),
+                    "Backup Card": "Citi Double Cash",
+                    "MCC / Category Note": f'Added via rule request: "{primary}"',
+                }
 
-    card = find_card_fuzzy(db, target)
-    if card:
-        return {
-            "Merchant Name": merchant,
-            "Keywords / Aliases": merchant.lower(),
-            "Best Card": card["Card Name"],
-            "Effective Rate": card.get("Base Earn Rate", "See card details"),
-            "Backup Card": "Citi Double Cash",
-            "MCC / Category Note": f'Added via rule request: "{primary}"',
-        }
+            rec = audit.recommend_for_merchant(db, clues, target, target)
+            if rec.get("source") != "Catch-All Default":
+                return {
+                    "Merchant Name": merchant,
+                    "Keywords / Aliases": merchant.lower(),
+                    "Best Card": rec["bestCard"],
+                    "Effective Rate": rec["rate"],
+                    "Backup Card": rec.get("backupCard", ""),
+                    "MCC / Category Note": f'Classified as {rec["category"]} from request "{primary}". {rec.get("notes", "")}'.strip(),
+                }
 
-    # Resolve target as a category rule or clue phrase
-    rec = audit.recommend_for_merchant(db, clues, target, target)
-    if rec.get("source") != "Catch-All Default":
-        return {
-            "Merchant Name": merchant,
-            "Keywords / Aliases": merchant.lower(),
-            "Best Card": rec["bestCard"],
-            "Effective Rate": rec["rate"],
-            "Backup Card": rec.get("backupCard", ""),
-            "MCC / Category Note": f'Classified as {rec["category"]} from request "{primary}". {rec.get("notes", "")}'.strip(),
-        }
+    # Fallback: use structured Details JSON submitted by the PWA if it already resolved a card
+    if details_json:
+        try:
+            d = json.loads(details_json)
+            if isinstance(d, dict) and d.get("merchantName") and d.get("bestCard"):
+                return {
+                    "Merchant Name": str(d["merchantName"]).strip(),
+                    "Keywords / Aliases": str(d.get("keywords") or d["merchantName"]).strip().lower(),
+                    "Best Card": str(d["bestCard"]).strip(),
+                    "Effective Rate": str(d.get("rate") or "").strip(),
+                    "Backup Card": str(d.get("backupCard") or "").strip(),
+                    "MCC / Category Note": str(d.get("note") or f'Added via rule request: "{primary}"').strip(),
+                }
+        except json.JSONDecodeError:
+            pass
     return None
 
 
 def build_override_batch(
     new_rows: list[dict[str, str]],
     existing_overrides: list[dict[str, str]],
+    processed_sheet_rows: list[int] | None = None,
+    inbox_sheet: str = DEFAULT_INBOX_SHEET,
+    status_label: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Build gsheets mutate batch ops (update matching row in place or append)."""
+    """Build gsheets mutate batch ops for Merchant_Overrides + marking Form Responses Processed."""
     existing_idx = {
         (m.get("Merchant Name") or "").lower().strip(): i + 2
         for i, m in enumerate(existing_overrides)
@@ -168,7 +185,63 @@ def build_override_batch(
                 "data": to_append,
             }
         )
+
+    if processed_sheet_rows:
+        label = status_label or f"Processed ({datetime.date.today().isoformat()})"
+        for row_num in processed_sheet_rows:
+            ops.append(
+                {
+                    "op": "write",
+                    "range": f"'{inbox_sheet}'!D{row_num}",
+                    "data": [[label]],
+                }
+            )
     return ops
+
+
+def read_json_auto_encoding(path: pathlib.Path) -> Any:
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16")
+    else:
+        text = raw.decode("utf-8-sig")
+    return json.loads(text)
+
+
+def extract_pending_rows_from_matrix(rows: list[list[Any]]) -> list[tuple[int, str, str]]:
+    pending: list[tuple[int, str, str]] = []
+    for idx, row in enumerate(rows[1:], start=2):
+        request_text = str(row[1]).strip() if len(row) > 1 and row[1] else ""
+        details_text = str(row[2]).strip() if len(row) > 2 and row[2] else ""
+        status_text = str(row[3]).strip().lower() if len(row) > 3 and row[3] else ""
+        if not request_text:
+            continue
+        if status_text.startswith("processed") or status_text.startswith("ignored"):
+            continue
+        pending.append((idx, request_text, details_text))
+    return pending
+
+
+def fetch_unprocessed_sheet_rows(
+    spreadsheet_id: str,
+    inbox_sheet: str = DEFAULT_INBOX_SHEET,
+    inbox_json_path: pathlib.Path | None = None,
+) -> list[tuple[int, str, str]]:
+    """Return list of (1-based row_num, request_text, details_json) not yet marked Processed."""
+    if inbox_json_path:
+        return extract_pending_rows_from_matrix(read_json_auto_encoding(inbox_json_path))
+    gsheets_bin = shutil.which("gsheets")
+    if not gsheets_bin:
+        raise RuntimeError("'gsheets' CLI not found on PATH.")
+    proc = subprocess.run(
+        [gsheets_bin, "readonly", "read", spreadsheet_id, f"'{inbox_sheet}'!A1:D200", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"gsheets read failed: {proc.stdout}\n{proc.stderr}")
+    return extract_pending_rows_from_matrix(json.loads(proc.stdout or "[]"))
 
 
 def fetch_unread_rule_emails(gmail_account: str, max_results: int = 10) -> list[tuple[str, str]]:
@@ -228,9 +301,12 @@ def mark_emails_read(gmail_account: str, msg_ids: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Process WhichCard rule emails or CLI text into Merchant_Overrides."
+        description="Process WhichCard rule requests from Form Responses 1, Gmail, or CLI."
     )
+    parser.add_argument("--source", choices=("sheet", "gmail"), default="sheet")
     parser.add_argument("--text", help='Parse a single rule directly (e.g., "Ca Del Sole is a restaurant")')
+    parser.add_argument("--inbox-sheet", default=DEFAULT_INBOX_SHEET)
+    parser.add_argument("--inbox-json", type=pathlib.Path, help="Pre-fetched Form Responses JSON file from gsheets readonly read --json")
     parser.add_argument("--gmail-account", default=DEFAULT_GMAIL_ACCOUNT)
     parser.add_argument("--spreadsheet-id", default=DEFAULT_SPREADSHEET_ID)
     parser.add_argument("--offline-rules", action="store_true")
@@ -239,11 +315,12 @@ def main() -> int:
         type=pathlib.Path,
         default=pathlib.Path.home() / ".bestcard" / "override_batch.json",
     )
-    parser.add_argument("--apply", action="store_true", help="Write batch to Google Sheet and mark emails read")
+    parser.add_argument("--apply", action="store_true", help="Write batch to Google Sheet and mark items processed")
     args = parser.parse_args()
 
     db, clues = audit.load_rules_db(offline=args.offline_rules)
     parsed_rows: list[dict[str, str]] = []
+    processed_sheet_rows: list[int] = []
     processed_msg_ids: list[str] = []
 
     if args.text:
@@ -252,6 +329,20 @@ def main() -> int:
             print(f'Could not automatically classify rule: "{args.text}"', file=sys.stderr)
             return 1
         parsed_rows.append(row)
+    elif args.source == "sheet":
+        pending = fetch_unprocessed_sheet_rows(
+            args.spreadsheet_id, args.inbox_sheet, inbox_json_path=args.inbox_json
+        )
+        if not pending:
+            print(f"No unprocessed requests in '{args.inbox_sheet}'.")
+            return 0
+        for row_num, req_text, details_text in pending:
+            row = parse_rule_text(req_text, db, clues, details_json=details_text)
+            if row:
+                parsed_rows.append(row)
+                processed_sheet_rows.append(row_num)
+            else:
+                print(f"Row {row_num} needs manual agent review: {req_text!r}", file=sys.stderr)
     else:
         emails = fetch_unread_rule_emails(args.gmail_account)
         if not emails:
@@ -269,7 +360,12 @@ def main() -> int:
         print("No parseable rule updates found.")
         return 0
 
-    ops = build_override_batch(parsed_rows, db.get("merchantOverrides", []))
+    ops = build_override_batch(
+        parsed_rows,
+        db.get("merchantOverrides", []),
+        processed_sheet_rows=processed_sheet_rows,
+        inbox_sheet=args.inbox_sheet,
+    )
     args.batch_out.parent.mkdir(parents=True, exist_ok=True)
     args.batch_out.write_text(json.dumps(ops, indent=2), encoding="utf-8")
     print(f"Prepared {len(parsed_rows)} Merchant_Overrides update(s) at {args.batch_out}:")

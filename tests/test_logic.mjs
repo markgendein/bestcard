@@ -123,6 +123,7 @@ function loadAppContext({ fetchImpl } = {}) {
     setTimeout,
     clearTimeout,
     AbortController,
+    URLSearchParams,
     structuredClone,
     Date,
     RegExp,
@@ -331,8 +332,14 @@ test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CS
   assert.match(elements.get("auditSummary").textContent, /Showing 2 of 2 audited charges/);
 });
 
-test("Teach Exception parses natural language, builds mailto, and persists local override", () => {
-  const { context, elements, storage } = loadAppContext();
+test("Teach Exception parses natural language, submits silently to Google Form, and persists local override", async () => {
+  const fetchCalls = [];
+  const { context, elements, storage } = loadAppContext({
+    fetchImpl: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return { ok: true, text: async () => "" };
+    },
+  });
 
   // Say "Ca Del Sole is a restaurant"
   context.quickQuery("Ca Del Sole is a restaurant");
@@ -341,11 +348,18 @@ test("Teach Exception parses natural language, builds mailto, and persists local
   assert.match(proposalHtml, /Ca Del Sole/);
   assert.match(proposalHtml, /Dining \/ Restaurants/);
   assert.match(proposalHtml, /Chase Freedom Flex/);
-  assert.match(proposalHtml, /mailto:markgendein@gmail\.com\?subject=/);
+  assert.match(proposalHtml, /Save &amp; Send to Sheet/);
 
-  // Confirm saving locally + emailing agent
-  context.confirmTeachRule(true);
+  // Confirm saving locally + silent POST to Google Form
+  await context.confirmTeachRule(true);
   assert.ok(storage.has("which_card_local_overrides_v1"));
+  assert.equal(fetchCalls.length, 1);
+  assert.match(fetchCalls[0].url, /docs\.google\.com\/forms\/d\/e\/.*\/formResponse$/);
+  assert.equal(fetchCalls[0].opts.method, "POST");
+  assert.equal(fetchCalls[0].opts.mode, "no-cors");
+  assert.equal(fetchCalls[0].opts.body.get("entry.801428385"), "Ca Del Sole is a restaurant");
+  assert.match(fetchCalls[0].opts.body.get("entry.1436485248"), /Chase Freedom Flex/);
+  assert.match(elements.get("resultBox").innerHTML, /Exception Queued/);
 
   // Subsequent lookup for "Ca Del Sole" resolves immediately via local override
   context.quickQuery("Ca Del Sole");

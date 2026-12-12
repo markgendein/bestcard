@@ -404,7 +404,11 @@
 
     const CACHE_KEY = "which_card_db_v1";
     const LOCAL_OVERRIDES_KEY = "which_card_local_overrides_v1";
-    const AGENT_RULE_EMAIL = "markgendein@gmail.com";
+    const RULE_FORM_CONFIG = {
+      url: "https://docs.google.com/forms/d/e/1FAIpQLSe3L00eI6tuaOLcb7762puYZ6x8BtrxYrSLq7fDGk51yBs_ew/formResponse",
+      requestField: "entry.801428385",
+      detailsField: "entry.1436485248"
+    };
     let DB = structuredClone(FALLBACK_DB);
     let walletFilter = "ALL";
     let auditFilter = "WRONG";
@@ -819,26 +823,33 @@
       };
     }
 
-    function buildAgentRuleMailto(proposal) {
-      const subject = `[WhichCard Rule] ${proposal.merchantName}`;
-      const lines = [
-        `Request: ${proposal.rawText}`,
-        "",
-        "Suggested Merchant_Overrides row:",
-        `Merchant Name: ${proposal.merchantName}`,
-        `Keywords / Aliases: ${proposal.keywords}`,
-        `Category: ${proposal.categoryLabel}`,
-        `Best Card: ${proposal.bestCard || "(Agent to determine)"}`,
-        `Effective Rate: ${proposal.rate || "(Agent to determine)"}`,
-        `Backup Card: ${proposal.backupCard || ""}`,
-        `MCC / Category Note: ${proposal.note}`
-      ];
-      return `mailto:${AGENT_RULE_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`;
+    function buildRuleFormBody(proposal) {
+      const details = JSON.stringify({
+        merchantName: proposal.merchantName,
+        keywords: proposal.keywords,
+        categoryLabel: proposal.categoryLabel,
+        bestCard: proposal.bestCard || "",
+        rate: proposal.rate || "",
+        backupCard: proposal.backupCard || "",
+        note: proposal.note || ""
+      });
+      const params = new URLSearchParams();
+      params.set(RULE_FORM_CONFIG.requestField, proposal.rawText);
+      params.set(RULE_FORM_CONFIG.detailsField, details);
+      return params;
+    }
+
+    async function submitRuleToForm(proposal) {
+      const body = buildRuleFormBody(proposal);
+      await fetch(RULE_FORM_CONFIG.url, {
+        method: "POST",
+        mode: "no-cors",
+        body
+      });
     }
 
     function renderRuleProposal(proposal) {
       pendingRuleDraft = proposal;
-      const mailtoHref = buildAgentRuleMailto(proposal);
       const holder = proposal.bestCard ? findCardholder(proposal.bestCard) : "";
       document.getElementById("resultBox").innerHTML = `
         <div class="tag">Teach Exception • Merchant Override</div>
@@ -848,14 +859,14 @@
         ${proposal.backupCard ? `<div class="row"><strong>Backup:</strong> ${escapeHtml(proposal.backupCard)}</div>` : ""}
         <div class="row">${escapeHtml(proposal.note)}</div>
         <div class="action-row">
-          <a class="btn-action primary" href="${mailtoHref}" onclick="confirmTeachRule(true)">✉️ Save &amp; Email Agent</a>
+          <button class="btn-action primary" onclick="confirmTeachRule(true)">☁️ Save &amp; Send to Sheet</button>
           ${proposal.resolved ? `<button class="btn-action" onclick="confirmTeachRule(false)">Save on This Phone Only</button>` : ""}
         </div>
-        <div class="muted-note">Emailing sends this note to ${escapeHtml(AGENT_RULE_EMAIL)} so your Antigravity agent can add it to the shared Google Sheet.</div>
+        <div class="muted-note">Sends silently to your shared Google Sheet Rule Inbox (no sign-in or email app needed) so the agent can add it to Merchant_Overrides.</div>
       `;
     }
 
-    function confirmTeachRule(alsoEmailing) {
+    async function confirmTeachRule(sendToSheet) {
       if (!pendingRuleDraft) return;
       const p = pendingRuleDraft;
       if (p.resolved && p.bestCard) {
@@ -868,14 +879,39 @@
           "MCC / Category Note": p.note
         });
       }
-      const savedMsg = p.resolved
-        ? `Saved "${p.merchantName}" -> ${p.bestCard} locally on this device${alsoEmailing ? " and opened your email draft to queue it for the shared Google Sheet." : "."}`
-        : `Opened your email draft so the agent can classify "${p.merchantName}" and update the shared Google Sheet.`;
-      document.getElementById("resultBox").innerHTML = `
-        <div class="tag">Exception Saved</div>
+
+      const box = document.getElementById("resultBox");
+      if (!sendToSheet) {
+        box.innerHTML = `
+          <div class="tag">Exception Saved Locally</div>
+          <div class="card-title">${escapeHtml(p.merchantName)}</div>
+          <div class="row">Saved "${escapeHtml(p.merchantName)}" → ${escapeHtml(p.bestCard)} on this device only.</div>
+        `;
+        return;
+      }
+
+      box.innerHTML = `
+        <div class="tag">Sending to Rule Inbox...</div>
         <div class="card-title">${escapeHtml(p.merchantName)}</div>
-        <div class="row">${escapeHtml(savedMsg)}</div>
+        <div class="row">Submitting "${escapeHtml(p.rawText)}" to your shared Google Sheet...</div>
       `;
+      try {
+        await submitRuleToForm(p);
+        const msg = p.resolved
+          ? `Saved "${p.merchantName}" → ${p.bestCard} locally and sent it to your Google Sheet Rule Inbox for the agent to sync.`
+          : `Sent "${p.rawText}" to your Google Sheet Rule Inbox so the agent can classify it and update Merchant_Overrides.`;
+        box.innerHTML = `
+          <div class="tag">Exception Queued ✓</div>
+          <div class="card-title">${escapeHtml(p.merchantName)}</div>
+          <div class="row">${escapeHtml(msg)}</div>
+        `;
+      } catch (err) {
+        box.innerHTML = `
+          <div class="tag">Saved Locally (Offline)</div>
+          <div class="card-title">${escapeHtml(p.merchantName)}</div>
+          <div class="row">Could not submit to the Rule Inbox right now (${escapeHtml(err?.message || "network error")}). ${p.resolved ? "The local override is still active on this phone." : "Try again once online."}</div>
+        `;
+      }
     }
 
     function prefillTeachMerchant(merchant) {

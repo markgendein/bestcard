@@ -41,10 +41,15 @@ class TestProcessRuleInbox(unittest.TestCase):
         self.assertEqual(row["Merchant Name"], "Local Co-op")
         self.assertEqual(row["Best Card"], "AAA Daily Advantage")
 
-    def test_build_override_batch_appends_new_and_updates_existing(self):
+    def test_build_override_batch_appends_new_updates_existing_and_marks_form_rows(self):
         new_row = inbox.parse_rule_text("Ca Del Sole is a restaurant", self.db, self.clues)
         update_row = inbox.parse_rule_text("Use Fidelity at Valencia Car Wash", self.db, self.clues)
-        ops = inbox.build_override_batch([update_row, new_row], self.db["merchantOverrides"])
+        ops = inbox.build_override_batch(
+            [update_row, new_row],
+            self.db["merchantOverrides"],
+            processed_sheet_rows=[2, 3],
+            status_label="Processed (2026-12-12)",
+        )
 
         self.assertEqual(ops[0]["op"], "write")
         self.assertEqual(ops[0]["range"], "Merchant_Overrides!A2:F2")
@@ -53,6 +58,11 @@ class TestProcessRuleInbox(unittest.TestCase):
         self.assertEqual(ops[1]["op"], "append")
         self.assertEqual(ops[1]["range"], "Merchant_Overrides!A1")
         self.assertEqual(ops[1]["data"][0][0], "Ca Del Sole")
+
+        self.assertEqual(ops[2]["op"], "write")
+        self.assertEqual(ops[2]["range"], "'Form Responses 1'!D2")
+        self.assertEqual(ops[2]["data"], [["Processed (2026-12-12)"]])
+        self.assertEqual(ops[3]["range"], "'Form Responses 1'!D3")
 
 
 if __name__ == "__main__":

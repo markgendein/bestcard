@@ -138,10 +138,61 @@ def fetch_text(url: str, timeout: int = 20) -> str:
         return resp.read().decode("utf-8")
 
 
+def load_rules_via_gsheets(spreadsheet_id: str = DEFAULT_SPREADSHEET_ID) -> dict[str, list[dict[str, str]]] | None:
+    gsheets_bin = shutil.which("gsheets")
+    if not gsheets_bin:
+        return None
+    proc = subprocess.run(
+        [gsheets_bin, "readonly", "read-all", spreadsheet_id, "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    parts = re.split(r"^--- (.+?) ---\s*$", proc.stdout, flags=re.M)
+    tabs: dict[str, list[list[Any]]] = {}
+    for i in range(1, len(parts), 2):
+        try:
+            tabs[parts[i]] = json.loads(parts[i + 1])
+        except json.JSONDecodeError:
+            continue
+
+    def rows_to_dicts(rows: list[list[Any]]) -> list[dict[str, str]]:
+        if len(rows) < 2:
+            return []
+        headers = [str(h).strip() for h in rows[0]]
+        out = []
+        for r in rows[1:]:
+            obj = {headers[j]: (str(r[j]).strip() if j < len(r) and r[j] is not None else "") for j in range(len(headers)) if headers[j]}
+            if any(obj.values()):
+                out.append(obj)
+        return out
+
+    cards = [c for c in rows_to_dicts(tabs.get("Cards", [])) if c.get("Card Name")]
+    if not cards:
+        return None
+    return {
+        "cards": cards,
+        "categoryRules": [r for r in rows_to_dicts(tabs.get("Category_Rules", [])) if r.get("Category")],
+        "merchantOverrides": [m for m in rows_to_dicts(tabs.get("Merchant_Overrides", [])) if m.get("Merchant Name")],
+    }
+
+
 def load_rules_db(offline: bool = False) -> tuple[dict[str, list[dict[str, str]]], list[dict]]:
     csv_urls, clues, fallback_db = load_index_metadata()
     if offline:
         return fallback_db, clues
+    gsheets_db = load_rules_via_gsheets()
+    if gsheets_db:
+        return (
+            {
+                "cards": gsheets_db["cards"],
+                "categoryRules": gsheets_db["categoryRules"] or fallback_db["categoryRules"],
+                "merchantOverrides": gsheets_db["merchantOverrides"] or fallback_db["merchantOverrides"],
+            },
+            clues,
+        )
     try:
         cards = [
             r for r in parse_csv_rows(fetch_text(csv_urls["cards"])) if r.get("Card Name")
