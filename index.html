@@ -253,7 +253,45 @@
         label: "Online Shopping / Online Retail",
         reason: "Online retail / general merchandise",
         keywords: [
-          "online", "target", "best buy", "ebay", "etsy", "wayfair", "zappos", "macys", "nordstrom"
+          "online", "target", "best buy", "ebay", "etsy", "wayfair", "zappos"
+        ]
+      },
+      {
+        categoryMatch: "utilities",
+        label: "Utilities (Electric, Water, Gas, Internet, Phone)",
+        reason: "Utility, internet, cable, or phone service bill",
+        keywords: [
+          "utility", "utilities", "electric", "electricity", "water bill", "socalgas",
+          "pg&e", "pge", "sce", "ladwp", "spectrum", "comcast", "xfinity",
+          "verizon", "t-mobile", "at&t", "internet bill", "phone bill", "cable bill"
+        ]
+      },
+      {
+        categoryMatch: "entertainment",
+        label: "Entertainment & Live Events",
+        reason: "Movies, concerts, theme parks, or live entertainment",
+        keywords: [
+          "entertainment", "movie", "amc", "regal", "cinemark", "concert",
+          "ticketmaster", "live nation", "theater", "theatre", "theme park",
+          "disneyland", "universal studios", "bowling", "zoo", "museum"
+        ]
+      },
+      {
+        categoryMatch: "home improvement",
+        label: "Home Improvement / Hardware",
+        reason: "Hardware or home improvement retailer",
+        keywords: [
+          "home improvement", "hardware", "ace hardware", "harbor freight",
+          "sherwin", "lumber", "plumbing", "garden center"
+        ]
+      },
+      {
+        categoryMatch: "department stores",
+        label: "Department Stores",
+        reason: "Department store retailer",
+        keywords: [
+          "department store", "macys", "macy's", "nordstrom", "kohls", "kohl's",
+          "jcpenney", "bloomingdale", "saks", "dillard"
         ]
       },
       {
@@ -290,32 +328,37 @@
         { "Card Name": "AAA Daily Advantage", "Issuer": "Comenity / Bread Financial", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Groceries; 3% Gas & EV Charging; 3% Wholesale Clubs; 3% Streaming; 3% Pharmacies; 3% AAA Purchases; 1% Everything Else", "Spending Caps": "$500 combined cash back/yr on Grocery + Wholesale + Gas (then 1%)", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Visa accepted nearly everywhere; no AAA membership required" },
         { "Card Name": "Amazon Prime Visa", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Amazon.com, Whole Foods, Amazon Fresh, Chase Travel; 2% Restaurants, Gas Stations, Drugstores, Local Transit & Commuting", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Requires active Amazon Prime membership (~$139/yr) for 5% rate" },
         { "Card Name": "Amex Blue Cash Everyday", "Issuer": "American Express", "Network": "Amex", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "3% U.S. Supermarkets, U.S. Online Retail, U.S. Gas Stations (up to $6,000/yr each then 1%)", "Spending Caps": "$6,000/yr per bonus category", "Foreign Transaction Fee": "2.70%", "Acceptance Restrictions": "Amex not accepted at Costco" },
-        { "Card Name": "Chase Freedom Flex", "Issuer": "Chase", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate); 5% Chase Travel; 3% Dining; 3% Drugstores; 5% Lyft", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard accepted at Costco" },
+        { "Card Name": "Chase Freedom Flex", "Issuer": "Chase", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate); 5% Chase Travel; 3% Dining (stacks to 7% Q4 2026); 3% Drugstores; 5% Lyft", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard — accepted at Costco.com online (U.S. Costco warehouses accept Visa only in-store)" },
         { "Card Name": "Chase Freedom (Legacy)", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr); 5% Chase Travel", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "3%" },
         { "Card Name": "Chase Sapphire Preferred", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$95", "Cardholder": "Mark", "Base Earn Rate": "1x everywhere", "Bonus Categories & Multipliers": "5x Chase Travel; 5x Lyft; 3x Dining; 3x Gas Stations & EV Charging; 3x Vacation Rentals; 3x Select Streaming; 3x Online Grocery", "Annual Credits": "$100 Chase Travel Hotel Credit/yr", "Foreign Transaction Fee": "None (0%)" },
         { "Card Name": "BofA Custom Cash", "Issuer": "Bank of America", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "3% (6% yr1) on chosen category; 2% Grocery Stores; 2% Wholesale Clubs", "Spending Caps": "$2,500 combined per quarter on 3%/2% categories", "Foreign Transaction Fee": "3%" },
-        { "Card Name": "Citi Custom Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% on top eligible spend category automatically each billing cycle (up to $500/mo)", "Spending Caps": "$500/billing cycle on auto-selected 5% category", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard accepted at Costco" },
-        { "Card Name": "Citi Double Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (1% buy + 1% pay)", "Bonus Categories & Multipliers": "Flat 2% on all purchases", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard accepted at Costco" },
-        { "Card Name": "Discover It", "Issuer": "Discover", "Network": "Discover", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate)", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Not accepted at Costco" },
+        { "Card Name": "Citi Custom Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% on top eligible spend category automatically each billing cycle (up to $500/mo)", "Spending Caps": "$500/billing cycle on auto-selected 5% category", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard — accepted at Costco.com online only (U.S. Costco warehouses accept Visa only; Wholesale Clubs excluded from 5%)" },
+        { "Card Name": "Citi Double Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (1% buy + 1% pay)", "Bonus Categories & Multipliers": "Flat 2% on all purchases", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard — accepted widely and on Costco.com (U.S. Costco warehouses accept Visa only in-store)" },
+        { "Card Name": "Discover It", "Issuer": "Discover", "Network": "Discover", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate; Q4 2026: Restaurants, Entertainment, Utilities; Q1 2027: Grocery, Home Improvement, Dept Stores)", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Not accepted at Costco" },
         { "Card Name": "Fidelity Rewards Visa Signature", "Issuer": "Elan Financial Services", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (deposited to Fidelity account)", "Bonus Categories & Multipliers": "Flat 2% cash back to eligible Fidelity account", "Foreign Transaction Fee": "1%" },
         { "Card Name": "Sam's Club Mastercard", "Issuer": "Synchrony", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Gas & EV Charging (up to $6,000/yr); 3% Dining; 3% Sam's Club with Plus membership", "Spending Caps": "$6,000/yr on 5% gas category", "Foreign Transaction Fee": "None (0%)" },
         { "Card Name": "OnePay CashRewards Card", "Issuer": "Synchrony Bank / OnePay", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "3% catch-all through Jan 31, 2027 (1.5% thereafter)", "Bonus Categories & Multipliers": "5% Walmart with Walmart+ (3% without Walmart+)", "Notes": "Introductory 3% catch-all through Jan 31, 2027" }
       ],
       categoryRules: [
-        { "Category": "Groceries / Supermarkets", "#1 Best Card": "AAA Daily Advantage", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at U.S. grocery stores up to $500 combined annual cash-back cap.", "#2 Best Card": "Chase Freedom Flex / Discover It", "#2 Earn Rate": "5% (rotating)", "Watch-Out": "AAA card has a $500 combined annual cash-back cap on grocery + wholesale + gas." },
-        { "Category": "Gas & EV Charging", "#1 Best Card": "Sam's Club Mastercard", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% gas at any station up to $6,000/yr then 1%; paid annually in January.", "#2 Best Card": "AAA Daily Advantage", "#2 Earn Rate": "3%", "Watch-Out": "Costco gas pumps accept Visa only." },
-        { "Category": "Dining / Restaurants", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3% (or 5% Q4)", "#1 Key Condition / Notes": "3% dining year-round; 5% rotating in Q4 up to $1,500/qtr.", "#2 Best Card": "Sam's Club Mastercard", "#2 Earn Rate": "3%", "Watch-Out": "Quarterly 5% bonus requires activation." },
+        { "Category": "Groceries / Supermarkets", "#1 Best Card": "AAA Daily Advantage", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at U.S. supermarkets/grocery stores (excludes Walmart/Target) up to $500 combined annual cash-back cap.", "#2 Best Card": "Chase Freedom Flex (Q4 2026 & Q1 2027) / Discover It (Q1 2027)", "#2 Earn Rate": "5% (rotating)", "Watch-Out": "AAA card has a $500 combined annual cash-back cap on grocery + wholesale + gas." },
+        { "Category": "Gas & EV Charging", "#1 Best Card": "Sam's Club Mastercard", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% gas at any station up to $6,000/yr then 1%; paid annually in January.", "#2 Best Card": "AAA Daily Advantage", "#2 Earn Rate": "3%", "Watch-Out": "Costco gas pumps accept Visa only; AAA excludes supermarket fuel pumps." },
+        { "Category": "Dining / Restaurants", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "7% (Q4 2026 stacked) / 3% ongoing", "#1 Key Condition / Notes": "3% base dining stacks with Q4 2026 5% rotating dining (+4%) for 7% total (activate by Dec 14, 2026).", "#2 Best Card": "Discover It (Q4 2026) / Sam's Club Mastercard", "#2 Earn Rate": "5% (Q4 2026) / 3% ongoing", "Watch-Out": "Freedom Flex 7% stack & Discover 5% end Dec 31, 2026." },
         { "Category": "Drugstores / Pharmacies", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3%", "#1 Key Condition / Notes": "3% drugstores (CVS, Walgreens, etc.) year-round with no cap.", "#2 Best Card": "AAA Daily Advantage", "#2 Earn Rate": "3%", "Watch-Out": "AAA shares a $500 combined annual cap across grocery + wholesale + gas." },
-        { "Category": "Amazon.com", "#1 Best Card": "Amazon Prime Visa", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at Amazon.com, Amazon Fresh, and Whole Foods with Prime membership.", "#2 Best Card": "Discover It", "#2 Earn Rate": "5% (Q4 rotating)", "Watch-Out": "Requires active Prime membership for 5% rate." },
+        { "Category": "Amazon.com", "#1 Best Card": "Amazon Prime Visa", "#1 Earn Rate": "5%", "#1 Key Condition / Notes": "5% at Amazon.com, Amazon Fresh, and Whole Foods with Prime membership.", "#2 Best Card": "Amex Blue Cash Everyday", "#2 Earn Rate": "3%", "Watch-Out": "Requires active Prime membership for 5% rate; Discover It Q4 2026 does NOT include Amazon.com." },
         { "Category": "Online Shopping / Online Retail", "#1 Best Card": "Amex Blue Cash Everyday", "#1 Earn Rate": "3%", "#1 Key Condition / Notes": "3% U.S. online retail up to $6,000/yr then 1%.", "#2 Best Card": "BofA Custom Cash (Online Shopping chosen)", "#2 Earn Rate": "3% (6% yr1)", "Watch-Out": "Check network acceptance and quarterly/annual caps." },
-        { "Category": "Streaming Services", "#1 Best Card": "Chase Freedom Flex", "#1 Earn Rate": "3% / 5% rotating", "#1 Key Condition / Notes": "Check rotating category activation or 3x on Chase Sapphire Preferred.", "#2 Best Card": "Chase Sapphire Preferred", "#2 Earn Rate": "3x", "Watch-Out": "Quarterly 5% categories rotate and require activation." },
+        { "Category": "Streaming Services", "#1 Best Card": "Chase Sapphire Preferred", "#1 Earn Rate": "3x", "#1 Key Condition / Notes": "3x select streaming year-round; Amex BCE gives $7/mo credit on Disney+/Hulu/ESPN+.", "#2 Best Card": "Chase Freedom Flex (Q1 2027) / AAA Daily Advantage", "#2 Earn Rate": "5% (Q1 2027) / 3% ongoing", "Watch-Out": "Freedom Flex 5% streaming starts Jan 1, 2027 and requires activation." },
         { "Category": "Travel Booked via Chase Travel", "#1 Best Card": "Chase Sapphire Preferred", "#1 Earn Rate": "5x", "#1 Key Condition / Notes": "5x on Chase Travel bookings; no foreign transaction fee.", "#2 Best Card": "Amazon Prime Visa", "#2 Earn Rate": "5%", "Watch-Out": "Amazon Prime Visa has a 3% foreign transaction fee." },
         { "Category": "Vacation Rentals (Airbnb/Vrbo)", "#1 Best Card": "Chase Sapphire Preferred", "#1 Earn Rate": "3x", "#1 Key Condition / Notes": "3x at Airbnb, Vrbo, and eligible vacation rentals; no FTF.", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "Verify platform MCC if booking through a third party." },
-        { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter.", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
+        { "Category": "Utilities (Electric, Water, Gas, Internet, Phone)", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q4 2026, through Dec 31)", "#1 Key Condition / Notes": "5% on utilities, internet, cable, and phone bills paid online/by phone (up to $1,500/qtr, must activate).", "#2 Best Card": "OnePay CashRewards Card", "#2 Earn Rate": "3% through Jan 31, 2027 (then 2% Citi Double Cash)", "Watch-Out": "In-store carrier payments generally don't qualify; ends Dec 31, 2026." },
+        { "Category": "Entertainment & Live Events", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q4 2026, through Dec 31)", "#1 Key Condition / Notes": "Discover It 5% Entertainment in Q4 2026 (movies, concerts, theme parks, through Dec 31); Citi Custom Cash 5% Live Entertainment year-round if top monthly category.", "#2 Best Card": "Citi Custom Cash", "#2 Earn Rate": "5% (Live Entertainment, up to $500/mo)", "Watch-Out": "Discover Q4 Entertainment ends Dec 31, 2026 and excludes digital streaming." },
+        { "Category": "Home Improvement / Hardware", "#1 Best Card": "BofA Custom Cash", "#1 Earn Rate": "3% (or 6% yr1 if Home Imprv chosen)", "#1 Key Condition / Notes": "Select Home Improvement as BofA 3% category (up to $2,500/qtr); Discover It earns 5% in Q1 2027.", "#2 Best Card": "Citi Custom Cash / Discover It (Q1 2027)", "#2 Earn Rate": "5% (if top monthly category / Q1 2027)", "Watch-Out": "Discover 5% starts Jan 1, 2027 and requires activation." },
+        { "Category": "Department Stores", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q1 2027: Jan 1 - Mar 31)", "#1 Key Condition / Notes": "5% at eligible department stores in Q1 2027 (activation open); until Jan 1 use OnePay 3%.", "#2 Best Card": "OnePay CashRewards Card", "#2 Earn Rate": "3% through Jan 31, 2027 (then 2% Citi Double Cash)", "Watch-Out": "Walmart and Target are excluded from Discover's Department Stores category." },
+        { "Category": "Walmart", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "5% with Walmart+ / 3% without", "#1 Key Condition / Notes": "5% requires linked Walmart+ membership; otherwise 3% at Walmart.", "#2 Best Card": "Chase Freedom Flex", "#2 Earn Rate": "Use applicable current rate", "Watch-Out": "Excludes Sam's Club and certain third-party/affiliate purchases." },
+        { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter (switch to Citi Double Cash Feb 1, 2027).", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
       ],
       merchantOverrides: [
         { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% through Jan 31, 2027", "Backup Card": "Citi Double Cash (2%)", "MCC / Category Note": "Car washes usually code as Automotive / Car Wash (non-gas)." },
-        { "Merchant Name": "Costco", "Keywords / Aliases": "costco, costco wholesale", "Best Card": "Citi Custom Cash", "Effective Rate": "5% (if top monthly category, up to $500/mo)", "Backup Card": "AAA Daily Advantage (3% Visa)", "MCC / Category Note": "Amex and Discover are not accepted at Costco; Costco gas pumps take Visa only." }
+        { "Merchant Name": "Costco (Warehouse)", "Keywords / Aliases": "costco, costco wholesale, costco warehouse", "Best Card": "AAA Daily Advantage", "Effective Rate": "3% (Visa, up to $500/yr combined cap)", "Backup Card": "Fidelity Rewards Visa Signature (2% Visa)", "MCC / Category Note": "U.S. Costco warehouses accept Visa ONLY in-store (Mastercard works on Costco.com only; Amex & Discover not accepted). Citi Custom Cash excludes wholesale clubs (1% only)." }
       ]
     };
 
@@ -694,7 +737,7 @@
           if ((c["Cardholder"] || "").trim() !== walletFilter) return false;
         } else if (walletFilter === "COSTCO") {
           const net = (c["Network"] || "").toLowerCase();
-          if (net !== "visa" && net !== "mastercard") return false;
+          if (net !== "visa") return false;
         } else if (walletFilter === "NOFTF") {
           const ftf = (c["Foreign Transaction Fee"] || "").toLowerCase();
           if (!ftf.includes("none") && !ftf.startsWith("0")) return false;

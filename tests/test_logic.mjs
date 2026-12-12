@@ -170,7 +170,7 @@ test("Merchant Overrides take precedence for Costco and Valencia Car Wash", () =
   context.quickQuery("Costco");
   let html = elements.get("resultBox").innerHTML;
   assert.match(html, /Merchant Override/);
-  assert.match(html, /Citi Custom Cash/);
+  assert.match(html, /AAA Daily Advantage/);
 
   context.quickQuery("Valencia Car Wash");
   html = elements.get("resultBox").innerHTML;
@@ -202,7 +202,11 @@ test("Merchant-to-Category inference classifies un-overridden merchants", () => 
     ["Ralphs", /Inferred Category/, /Groceries \/ Supermarkets/, /AAA Daily Advantage/],
     ["Chevron", /Inferred Category/, /Gas & EV Charging/, /Sam's Club Mastercard/],
     ["Starbucks", /Inferred Category/, /Dining \/ Restaurants/, /Chase Freedom Flex/],
-    ["Netflix", /Inferred Category/, /Streaming Services/, /Chase Freedom Flex/],
+    ["Netflix", /Inferred Category/, /Streaming Services/, /Chase Sapphire Preferred/],
+    ["PG&E", /Inferred Category/, /Utilities/, /Discover It/],
+    ["AMC", /Inferred Category/, /Entertainment & Live Events/, /Discover It/],
+    ["Harbor Freight", /Inferred Category/, /Home Improvement/, /BofA Custom Cash/],
+    ["Macy's", /Inferred Category/, /Department Stores/, /Discover It/],
   ];
 
   for (const [query, expectedSource, expectedCat, expectedCard] of cases) {
@@ -243,7 +247,7 @@ test("All Cards tab, filter pills, and text search filter 13 household cards", (
   assert.equal(elements.get("walletSummary").textContent, "Showing 11 of 13 household cards");
 
   context.setWalletFilter("COSTCO", filterPills[3]);
-  assert.equal(elements.get("walletSummary").textContent, "Showing 11 of 13 household cards");
+  assert.equal(elements.get("walletSummary").textContent, "Showing 6 of 13 household cards");
 
   context.setWalletFilter("NOFTF", filterPills[4]);
   assert.equal(elements.get("walletSummary").textContent, "Showing 4 of 13 household cards");

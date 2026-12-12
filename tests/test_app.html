@@ -67,12 +67,12 @@
           assertEqual(win.cleanSpokenPhrase("I'm shopping at Costco!"), "Costco");
           assertEqual(win.cleanSpokenPhrase("paying at Valencia Car Wash."), "Valencia Car Wash");
         }],
-        ["Merchant Override resolves Costco to Citi Custom Cash", () => {
+        ["Merchant Override resolves Costco to AAA Daily Advantage", () => {
           doc.getElementById("queryInput").value = "Costco";
           win.lookup(false);
           const text = doc.getElementById("resultBox").textContent;
           assert(text.includes("Merchant Override"), "Expected Merchant Override source");
-          assert(text.includes("Citi Custom Cash"), "Expected Citi Custom Cash");
+          assert(text.includes("AAA Daily Advantage"), "Expected AAA Daily Advantage");
         }],
         ["Merchant Override resolves Valencia Car Wash to OnePay CashRewards Card", () => {
           win.quickQuery("Valencia Car Wash");
@@ -115,7 +115,7 @@
           assertEqual(doc.getElementById("walletSummary").textContent, "Showing 2 of 13 household cards");
 
           win.setWalletFilter("COSTCO", filterBtns[3]);
-          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 11 of 13 household cards");
+          assertEqual(doc.getElementById("walletSummary").textContent, "Showing 6 of 13 household cards");
 
           win.setWalletFilter("NOFTF", filterBtns[4]);
           assertEqual(doc.getElementById("walletSummary").textContent, "Showing 4 of 13 household cards");
