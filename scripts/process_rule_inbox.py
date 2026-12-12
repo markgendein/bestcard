@@ -17,6 +17,8 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from typing import Any
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
@@ -145,6 +147,64 @@ def parse_rule_text(
         except json.JSONDecodeError:
             pass
     return None
+
+
+def classify_rule_with_gemini(
+    raw_text: str,
+    db: dict[str, list[dict[str, str]]],
+    api_key: str,
+    model: str = "gemini-2.5-flash",
+) -> dict[str, str] | None:
+    """Optional Gemini REST fallback for free-form exception requests."""
+    if not api_key or not raw_text.strip():
+        return None
+    card_names = [c.get("Card Name", "") for c in db.get("cards", []) if c.get("Card Name")]
+    rules_summary = [
+        {
+            "Category": r.get("Category", ""),
+            "BestCard": r.get("#1 Best Card", ""),
+            "Rate": r.get("#1 Earn Rate", ""),
+            "Backup": r.get("#2 Best Card", ""),
+        }
+        for r in db.get("categoryRules", [])
+    ]
+    prompt = (
+        "Convert the household credit card exception request into a JSON object for Merchant_Overrides.\n"
+        f"Available Cards: {json.dumps(card_names)}\n"
+        f"Current Category Rules: {json.dumps(rules_summary)}\n"
+        f"User Request: {raw_text.strip()}\n\n"
+        "Return ONLY valid JSON with exact keys: "
+        '"Merchant Name", "Keywords / Aliases", "Best Card", "Effective Rate", "Backup Card", "MCC / Category Note". '
+        '"Best Card" MUST be one of Available Cards.'
+    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json", "User-Agent": "BestCardSync/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        text = body["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(text)
+    except Exception as exc:
+        print(f"Warning: Gemini fallback failed ({exc})", file=sys.stderr)
+        return None
+
+    if not isinstance(parsed, dict) or not parsed.get("Merchant Name") or not parsed.get("Best Card"):
+        return None
+    if parsed["Best Card"] not in card_names:
+        fuzzy = find_card_fuzzy(db, str(parsed["Best Card"]))
+        if not fuzzy:
+            return None
+        parsed["Best Card"] = fuzzy["Card Name"]
+    return {col: str(parsed.get(col, "")).strip() for col in OVERRIDE_HEADERS}
 
 
 def build_override_batch(

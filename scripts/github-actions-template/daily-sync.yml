@@ -1,0 +1,49 @@
+# Copy this file to `.github/workflows/daily-sync.yml` in a PRIVATE GitHub repo
+# (e.g. `markgendein/bestcard-sync`) so workflow logs and secrets stay 100% private.
+#
+# Required Repository Secrets (Settings -> Secrets and variables -> Actions):
+#   - SIMPLEFIN_ACCESS_URL         : Your claimed SimpleFIN Access URL
+#   - GOOGLE_SERVICE_ACCOUNT_JSON  : Full JSON key for a Google Cloud Service Account
+#                                    shared as Editor on your Google Sheet
+# Optional Repository Secrets:
+#   - GEMINI_API_KEY               : Enables Gemini fallback for free-form rule requests
+
+name: Which Card Daily Sync
+
+on:
+  schedule:
+    # Runs daily at 14:15 UTC (6:15 AM PST / 7:15 AM PDT)
+    - cron: "15 14 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Lookback window in days"
+        required: false
+        default: "14"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout bestcard scripts
+        uses: actions/checkout@v4
+        with:
+          repository: markgendein/bestcard
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Process Rule Inbox & Audit SimpleFIN Transactions
+        env:
+          SPREADSHEET_ID: "1Bv3QU-Ufbz73ZX9ntPx3gPtH3oZMkNfCoG4IqLrQOcI"
+          AUDIT_DAYS: ${{ github.event.inputs.days || '14' }}
+          SIMPLEFIN_ACCESS_URL: ${{ secrets.SIMPLEFIN_ACCESS_URL }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python scripts/run_sync.py
