@@ -105,13 +105,17 @@ class TestAuditTransactions(unittest.TestCase):
         by_key = {(r["Date"], r["Merchant"]): r for r in findings}
 
         self.assertEqual(by_key[("2026-12-02", "Ralphs")]["Status"], "OK (Offer)")
+        self.assertEqual(by_key[("2026-12-02", "Ralphs")]["Missed Cash Back"], "$0.00")
         self.assertEqual(by_key[("2026-12-04", "Ralphs")]["Status"], "Wrong Card")
         self.assertEqual(by_key[("2026-12-04", "Ralphs")]["Recommended Card"], "AAA Daily Advantage")
+        self.assertEqual(by_key[("2026-12-04", "Ralphs")]["Missed Cash Back"], "$0.54")
 
         self.assertEqual(by_key[("2026-12-04", "CVS")]["Status"], "Wrong Card")
         self.assertEqual(by_key[("2026-12-04", "CVS")]["Recommended Card"], "Chase Freedom Flex")
+        self.assertEqual(by_key[("2026-12-04", "CVS")]["Missed Cash Back"], "$0.06")
 
         self.assertEqual(by_key[("2026-12-11", "Panda Express")]["Status"], "Backup OK")
+        self.assertEqual(by_key[("2026-12-11", "Panda Express")]["Missed Cash Back"], "$0.26")
         self.assertEqual(by_key[("2026-12-10", "Xyzzy Local")]["Status"], "Review")
 
         batch = audit.build_gsheets_batch(findings)

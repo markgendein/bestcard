@@ -1,0 +1,59 @@
+"""Unit tests for scripts/process_rule_inbox.py (offline, no network calls)."""
+
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import audit_transactions as audit  # noqa: E402
+import process_rule_inbox as inbox  # noqa: E402
+
+
+class TestProcessRuleInbox(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db, cls.clues = audit.load_rules_db(offline=True)
+
+    def test_parse_restaurant_exception_sentence(self):
+        row = inbox.parse_rule_text("Ca Del Sole is a restaurant", self.db, self.clues)
+        self.assertIsNotNone(row)
+        self.assertEqual(row["Merchant Name"], "Ca Del Sole")
+        self.assertEqual(row["Keywords / Aliases"], "ca del sole")
+        self.assertEqual(row["Best Card"], "Chase Freedom Flex")
+        self.assertIn("7%", row["Effective Rate"])
+
+    def test_parse_pwa_email_body_with_request_header(self):
+        body = (
+            "Request: The Venice West is live entertainment\n\n"
+            "Suggested Merchant_Overrides row:\n"
+            "Merchant Name: The Venice West\n"
+        )
+        row = inbox.parse_rule_text(body, self.db, self.clues)
+        self.assertIsNotNone(row)
+        self.assertEqual(row["Merchant Name"], "The Venice West")
+        self.assertEqual(row["Best Card"], "Discover It")
+
+    def test_parse_explicit_card_override(self):
+        row = inbox.parse_rule_text("Always use AAA Daily Advantage at Local Co-op", self.db, self.clues)
+        self.assertIsNotNone(row)
+        self.assertEqual(row["Merchant Name"], "Local Co-op")
+        self.assertEqual(row["Best Card"], "AAA Daily Advantage")
+
+    def test_build_override_batch_appends_new_and_updates_existing(self):
+        new_row = inbox.parse_rule_text("Ca Del Sole is a restaurant", self.db, self.clues)
+        update_row = inbox.parse_rule_text("Use Fidelity at Valencia Car Wash", self.db, self.clues)
+        ops = inbox.build_override_batch([update_row, new_row], self.db["merchantOverrides"])
+
+        self.assertEqual(ops[0]["op"], "write")
+        self.assertEqual(ops[0]["range"], "Merchant_Overrides!A2:F2")
+        self.assertEqual(ops[0]["data"][0][2], "Fidelity Rewards Visa Signature")
+
+        self.assertEqual(ops[1]["op"], "append")
+        self.assertEqual(ops[1]["range"], "Merchant_Overrides!A1")
+        self.assertEqual(ops[1]["data"][0][0], "Ca Del Sole")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

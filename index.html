@@ -120,6 +120,19 @@
     .status-pill.review { background: var(--warn-bg); color: var(--warn-text); }
     .status-pill.backup { background: var(--accent-soft); color: var(--accent); }
     .status-pill.ok { background: var(--infer-bg); color: var(--infer-text); }
+    .missed-line {
+      margin-top: 8px; padding: 6px 10px; border-radius: 8px;
+      background: var(--danger-soft); color: var(--danger);
+      font-size: 0.86rem; font-weight: 700; display: inline-block;
+    }
+    .missed-line.muted { background: #f1f5f9; color: #334155; }
+    .action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .btn-action {
+      padding: 8px 12px; font-size: 0.84rem; font-weight: 600; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn-action.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   </style>
 </head>
 <body>
@@ -145,7 +158,7 @@
         <input
           id="queryInput"
           type="text"
-          placeholder="Say or type where you're shopping (e.g., Ralphs)..."
+          placeholder="Ask a store or teach a rule (e.g., 'Ca Del Sole is a restaurant')..."
           autofocus
           onkeydown="if(event.key==='Enter') lookup()"
         />
@@ -167,7 +180,7 @@
       </div>
 
       <div id="resultBox" class="result-card">
-        <div class="row">Tap 🎤 and say a merchant (e.g., <em>"Ralphs"</em> or <em>"Valencia Car Wash"</em>) or tap a category above.</div>
+        <div class="row">Tap 🎤 and say a store (e.g., <em>"Ralphs"</em>), tap a category above, or teach an exception like <em>"Ca Del Sole is a restaurant"</em>.</div>
       </div>
     </div>
 
@@ -390,9 +403,12 @@
     };
 
     const CACHE_KEY = "which_card_db_v1";
+    const LOCAL_OVERRIDES_KEY = "which_card_local_overrides_v1";
+    const AGENT_RULE_EMAIL = "markgendein@gmail.com";
     let DB = structuredClone(FALLBACK_DB);
     let walletFilter = "ALL";
     let auditFilter = "WRONG";
+    let pendingRuleDraft = null;
     let recognition = null;
     let isListening = false;
     let speakAloud = false;
@@ -655,6 +671,220 @@
       return null;
     }
 
+    function loadLocalOverrides() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(LOCAL_OVERRIDES_KEY) || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveLocalOverride(entry) {
+      const existing = loadLocalOverrides().filter(
+        m => (m["Merchant Name"] || "").toLowerCase().trim() !== (entry["Merchant Name"] || "").toLowerCase().trim()
+      );
+      existing.unshift(entry);
+      localStorage.setItem(LOCAL_OVERRIDES_KEY, JSON.stringify(existing));
+    }
+
+    function getEffectiveMerchantOverrides() {
+      const sheetNames = new Set(
+        (DB.merchantOverrides || []).map(m => (m["Merchant Name"] || "").toLowerCase().trim())
+      );
+      const localOnly = loadLocalOverrides()
+        .filter(m => !sheetNames.has((m["Merchant Name"] || "").toLowerCase().trim()))
+        .map(m => ({ ...m, _local: true }));
+      return [...localOnly, ...(DB.merchantOverrides || [])];
+    }
+
+    function findCardByFuzzyName(rawCard) {
+      const target = String(rawCard || "").toLowerCase().replace(/\bcard\b/g, "").trim();
+      if (!target) return null;
+      const exact = DB.cards.find(c => (c["Card Name"] || "").toLowerCase().trim() === target);
+      if (exact) return exact;
+      const substr = DB.cards.find(c => {
+        const name = (c["Card Name"] || "").toLowerCase();
+        return name.includes(target) || target.includes(name);
+      });
+      if (substr) return substr;
+      const tokens = target.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
+      if (!tokens.length) return null;
+      return DB.cards.find(c => {
+        const name = (c["Card Name"] || "").toLowerCase();
+        return tokens.every(t => name.includes(t));
+      }) || null;
+    }
+
+    function resolveRuleByCategoryPhrase(phrase) {
+      const q = String(phrase || "").toLowerCase().trim();
+      if (!q) return null;
+      for (const r of DB.categoryRules) {
+        const cat = (r["Category"] || "").toLowerCase();
+        const words = cat.split(/[\/(),&]+/).map(s => s.trim()).filter(w => w.length > 2);
+        if (q.includes(cat) || words.some(w => q.includes(w))) {
+          return { rule: r, categoryLabel: r["Category"] };
+        }
+      }
+      const inferred = inferCategoryFromQuery(q);
+      if (inferred && inferred.rule) {
+        return { rule: inferred.rule, categoryLabel: inferred.categoryLabel };
+      }
+      return null;
+    }
+
+    function toTitleCase(text) {
+      return String(text || "").trim().replace(/\s+/g, " ");
+    }
+
+    function parseExceptionRule(rawInput) {
+      const cleaned = String(rawInput || "").trim().replace(/[?.!]+$/g, "").trim();
+      if (!cleaned) return null;
+
+      // Pattern 1: "Always use <Card> at/for <Merchant>" or "Use <Card> at <Merchant>"
+      let m = cleaned.match(/^(?:always\s+)?use\s+(.+?)\s+(?:at|for|on)\s+(.+)$/i);
+      if (m) {
+        const card = findCardByFuzzyName(m[1]);
+        const merchantName = toTitleCase(m[2]);
+        if (card && merchantName) {
+          return {
+            rawText: rawInput.trim(),
+            merchantName,
+            keywords: merchantName.toLowerCase(),
+            categoryLabel: "Custom Card Override",
+            bestCard: card["Card Name"],
+            rate: card["Base Earn Rate"] || "See card details",
+            backupCard: "Citi Double Cash",
+            note: `User exception: "${rawInput.trim()}"`,
+            resolved: true
+          };
+        }
+      }
+
+      // Pattern 2: "Add override for <Merchant> as <Category/Card>"
+      m = cleaned.match(/^(?:add\s+(?:a\s+)?(?:merchant\s+)?override\s+(?:for\s+)?)(.+?)\s+(?:as|is|->|to)\s+(?:an?\s+|the\s+)?(.+)$/i);
+      if (!m) {
+        // Pattern 3: "<Merchant> is (a|an|the)? <Category/Card>" or "<Merchant> should be <Category/Card>"
+        m = cleaned.match(/^(.+?)\s+(?:is|codes\s+as|counts\s+as|should\s+be|should\s+use)\s+(?:an?\s+|the\s+)?(.+)$/i);
+      }
+      if (!m) return null;
+
+      const merchantName = toTitleCase(m[1]);
+      const targetPhrase = m[2].trim();
+      if (!merchantName || !targetPhrase) return null;
+      // Avoid hijacking conversational questions like "where is ..." or "what is ..."
+      if (/^(which|what|where|who|how|i'm|i am|we're|we are)\b/i.test(merchantName)) return null;
+
+      const matchedCard = findCardByFuzzyName(targetPhrase);
+      if (matchedCard) {
+        return {
+          rawText: rawInput.trim(),
+          merchantName,
+          keywords: merchantName.toLowerCase(),
+          categoryLabel: "Custom Card Override",
+          bestCard: matchedCard["Card Name"],
+          rate: matchedCard["Base Earn Rate"] || "See card details",
+          backupCard: "Citi Double Cash",
+          note: `User exception: "${rawInput.trim()}"`,
+          resolved: true
+        };
+      }
+
+      const matchedCat = resolveRuleByCategoryPhrase(targetPhrase);
+      if (matchedCat && matchedCat.rule) {
+        const r = matchedCat.rule;
+        return {
+          rawText: rawInput.trim(),
+          merchantName,
+          keywords: merchantName.toLowerCase(),
+          categoryLabel: matchedCat.categoryLabel,
+          bestCard: r["#1 Best Card"],
+          rate: r["#1 Earn Rate"],
+          backupCard: r["#2 Best Card"] || "",
+          note: `Taught as ${matchedCat.categoryLabel} ("${rawInput.trim()}"). ${r["#1 Key Condition / Notes"] || ""}`.trim(),
+          resolved: true
+        };
+      }
+
+      return {
+        rawText: rawInput.trim(),
+        merchantName,
+        keywords: merchantName.toLowerCase(),
+        categoryLabel: targetPhrase,
+        bestCard: "",
+        rate: "",
+        backupCard: "",
+        note: `Send to agent to classify "${rawInput.trim()}" and add to Merchant_Overrides.`,
+        resolved: false
+      };
+    }
+
+    function buildAgentRuleMailto(proposal) {
+      const subject = `[WhichCard Rule] ${proposal.merchantName}`;
+      const lines = [
+        `Request: ${proposal.rawText}`,
+        "",
+        "Suggested Merchant_Overrides row:",
+        `Merchant Name: ${proposal.merchantName}`,
+        `Keywords / Aliases: ${proposal.keywords}`,
+        `Category: ${proposal.categoryLabel}`,
+        `Best Card: ${proposal.bestCard || "(Agent to determine)"}`,
+        `Effective Rate: ${proposal.rate || "(Agent to determine)"}`,
+        `Backup Card: ${proposal.backupCard || ""}`,
+        `MCC / Category Note: ${proposal.note}`
+      ];
+      return `mailto:${AGENT_RULE_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`;
+    }
+
+    function renderRuleProposal(proposal) {
+      pendingRuleDraft = proposal;
+      const mailtoHref = buildAgentRuleMailto(proposal);
+      const holder = proposal.bestCard ? findCardholder(proposal.bestCard) : "";
+      document.getElementById("resultBox").innerHTML = `
+        <div class="tag">Teach Exception • Merchant Override</div>
+        <div class="inferred-pill ${proposal.resolved ? "" : "fallback"}">Category: ${escapeHtml(proposal.categoryLabel)}</div>
+        <div class="card-title">${escapeHtml(proposal.merchantName)} → ${escapeHtml(proposal.bestCard || "Agent will classify")}</div>
+        ${proposal.rate ? `<div class="earn-line">${escapeHtml(proposal.rate)}${holder ? " • " + escapeHtml(holder) : ""}</div>` : ""}
+        ${proposal.backupCard ? `<div class="row"><strong>Backup:</strong> ${escapeHtml(proposal.backupCard)}</div>` : ""}
+        <div class="row">${escapeHtml(proposal.note)}</div>
+        <div class="action-row">
+          <a class="btn-action primary" href="${mailtoHref}" onclick="confirmTeachRule(true)">✉️ Save &amp; Email Agent</a>
+          ${proposal.resolved ? `<button class="btn-action" onclick="confirmTeachRule(false)">Save on This Phone Only</button>` : ""}
+        </div>
+        <div class="muted-note">Emailing sends this note to ${escapeHtml(AGENT_RULE_EMAIL)} so your Antigravity agent can add it to the shared Google Sheet.</div>
+      `;
+    }
+
+    function confirmTeachRule(alsoEmailing) {
+      if (!pendingRuleDraft) return;
+      const p = pendingRuleDraft;
+      if (p.resolved && p.bestCard) {
+        saveLocalOverride({
+          "Merchant Name": p.merchantName,
+          "Keywords / Aliases": p.keywords,
+          "Best Card": p.bestCard,
+          "Effective Rate": p.rate,
+          "Backup Card": p.backupCard,
+          "MCC / Category Note": p.note
+        });
+      }
+      const savedMsg = p.resolved
+        ? `Saved "${p.merchantName}" -> ${p.bestCard} locally on this device${alsoEmailing ? " and opened your email draft to queue it for the shared Google Sheet." : "."}`
+        : `Opened your email draft so the agent can classify "${p.merchantName}" and update the shared Google Sheet.`;
+      document.getElementById("resultBox").innerHTML = `
+        <div class="tag">Exception Saved</div>
+        <div class="card-title">${escapeHtml(p.merchantName)}</div>
+        <div class="row">${escapeHtml(savedMsg)}</div>
+      `;
+    }
+
+    function prefillTeachMerchant(merchant) {
+      switchTab("lookup");
+      const input = document.getElementById("queryInput");
+      input.value = `${merchant} is a `;
+      input.focus();
+    }
+
     function quickQuery(text) {
       document.getElementById("queryInput").value = text;
       lookup(false);
@@ -663,10 +893,26 @@
     function lookup(fromVoice = false) {
       const raw = document.getElementById("queryInput").value.trim();
       if (!raw) return;
+
+      // 0. Check if the user is teaching an exception (e.g. "Ca Del Sole is a restaurant")
+      const exceptionProposal = parseExceptionRule(raw);
+      if (exceptionProposal) {
+        renderRuleProposal(exceptionProposal);
+        if ((fromVoice || speakAloud) && exceptionProposal.bestCard) {
+          speakResult({
+            bestCard: exceptionProposal.bestCard,
+            rate: exceptionProposal.rate,
+            holder: findCardholder(exceptionProposal.bestCard),
+            inferredCategory: exceptionProposal.categoryLabel
+          });
+        }
+        return;
+      }
+
       const q = cleanSpokenPhrase(raw).toLowerCase();
 
-      // 1. Explicit Merchant Overrides
-      const sortedOverrides = [...DB.merchantOverrides].sort((a, b) =>
+      // 1. Explicit Merchant Overrides (local taught rules + live Google Sheet overrides)
+      const sortedOverrides = [...getEffectiveMerchantOverrides()].sort((a, b) =>
         (b["Merchant Name"] || "").length - (a["Merchant Name"] || "").length
       );
       for (const m of sortedOverrides) {
@@ -674,7 +920,7 @@
         const aliases = (m["Keywords / Aliases"] || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
         if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || (q.length >= 4 && term.includes(q))))) {
           const res = {
-            source: "Merchant Override",
+            source: m._local ? "Merchant Override (Local)" : "Merchant Override",
             inferredCategory: "",
             isFallback: false,
             bestCard: m["Best Card"],
@@ -851,8 +1097,13 @@
         return true;
       });
 
+      const totalMissed = filtered.reduce((sum, a) => {
+        const num = parseFloat(String(a["Missed Cash Back"] || "0").replace(/[^0-9.-]/g, ""));
+        return sum + (Number.isFinite(num) ? num : 0);
+      }, 0);
+      const missedText = totalMissed > 0 ? ` • Missed: $${totalMissed.toFixed(2)}` : "";
       const lastText = lastAudited ? ` • Last audited ${lastAudited}` : "";
-      summaryEl.textContent = `Showing ${filtered.length} of ${items.length} audited charges${lastText}`;
+      summaryEl.textContent = `Showing ${filtered.length} of ${items.length} audited charges${missedText}${lastText}`;
 
       if (!items.length) {
         listEl.innerHTML = '<div class="wallet-card"><div class="row">No audit findings loaded yet. Run the PC audit script and tap ↻ to refresh.</div></div>';
@@ -863,6 +1114,10 @@
         const st = (a["Status"] || "OK");
         const stLower = st.toLowerCase();
         const pillClass = stLower === "wrong card" ? "wrong" : stLower === "review" ? "review" : stLower === "backup ok" ? "backup" : "ok";
+        const missedRaw = a["Missed Cash Back"] || "";
+        const missedNum = parseFloat(String(missedRaw).replace(/[^0-9.-]/g, ""));
+        const showMissed = stLower === "wrong card" || (Number.isFinite(missedNum) && missedNum > 0);
+        const missedDisplay = Number.isFinite(missedNum) ? `$${missedNum.toFixed(2)}` : missedRaw;
         return `
           <div class="wallet-card">
             <div class="audit-top">
@@ -877,7 +1132,9 @@
             </div>
             <div class="row"><strong>Used:</strong> ${escapeHtml(a["Card Used"])}</div>
             <div class="row"><strong>Best:</strong> ${escapeHtml(a["Recommended Card"])}${a["Recommended Rate"] ? ` (${escapeHtml(a["Recommended Rate"])})` : ""}</div>
+            ${showMissed ? `<div class="missed-line ${stLower === "wrong card" ? "" : "muted"}">Cash back difference: ${escapeHtml(missedDisplay)}</div>` : ""}
             ${a["Notes"] ? `<div class="muted-note">${escapeHtml(a["Notes"])}</div>` : ""}
+            ${(stLower === "review" || stLower === "wrong card") ? `<div class="action-row"><button class="btn-action" onclick="prefillTeachMerchant('${escapeHtml(a["Merchant"]).replace(/'/g, "\\'")}')">✏️ Teach Rule for ${escapeHtml(a["Merchant"])}</button></div>` : ""}
           </div>
         `;
       }).join("") || '<div class="wallet-card"><div class="row">No audited charges match this filter.</div></div>';

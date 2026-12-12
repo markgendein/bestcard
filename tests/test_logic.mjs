@@ -297,7 +297,7 @@ test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CS
     "Card Name,Issuer,Network,Annual Fee,Cardholder,Base Earn Rate\nTest Card,Test Bank,Visa,$0,Mark,2% everywhere\n",
     "Category,#1 Best Card,#1 Earn Rate,#1 Key Condition / Notes,#2 Best Card,#2 Earn Rate,Watch-Out\nEverywhere Else (Catch-All),Test Card,2%,Flat rate,,,\n",
     "Merchant Name,Keywords / Aliases,Best Card,Effective Rate,Backup Card,MCC / Category Note\nLocal Bakery,bakery,Test Card,2%,None,Test note\n",
-    "Date,Amount,Merchant,Matched Category,Card Used,Cardholder,Recommended Card,Recommended Rate,Status,Notes,Audited At\n2026-12-04,$2.78,CVS,CVS Pharmacy,Discover It,Yael,Chase Freedom Flex,3%,Wrong Card,Use Freedom Flex,2026-12-12 13:40\n2026-12-11,$18.66,Katsu Bar,Dining / Restaurants,Discover It,Yael,Chase Freedom Flex,7%,Backup OK,Used backup,2026-12-12 13:40\n",
+    "Date,Amount,Merchant,Matched Category,Card Used,Cardholder,Recommended Card,Recommended Rate,Status,Missed Cash Back,Notes,Audited At\n2026-12-04,$2.78,CVS,CVS Pharmacy,Discover It,Yael,Chase Freedom Flex,3%,Wrong Card,$0.06,Use Freedom Flex,2026-12-12 13:40\n2026-12-11,$18.66,Katsu Bar,Dining / Restaurants,Discover It,Yael,Chase Freedom Flex,7%,Backup OK,$0.37,Used backup,2026-12-12 13:40\n",
   ];
   let call = 0;
   const { context, elements, auditPills, storage } = loadAppContext({
@@ -319,7 +319,9 @@ test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CS
   context.switchTab("audit");
   assert.equal(elements.get("viewAudit").classList.contains("active"), true);
   assert.match(elements.get("auditSummary").textContent, /Showing 1 of 2 audited charges/);
+  assert.match(elements.get("auditSummary").textContent, /Missed: \$0\.06/);
   assert.match(elements.get("auditList").innerHTML, /CVS/);
+  assert.match(elements.get("auditList").innerHTML, /Cash back difference: \$0\.06/);
 
   context.setAuditFilter("BACKUP", auditPills[2]);
   assert.match(elements.get("auditSummary").textContent, /Showing 1 of 2 audited charges/);
@@ -327,4 +329,36 @@ test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CS
 
   context.setAuditFilter("ALL", auditPills[3]);
   assert.match(elements.get("auditSummary").textContent, /Showing 2 of 2 audited charges/);
+});
+
+test("Teach Exception parses natural language, builds mailto, and persists local override", () => {
+  const { context, elements, storage } = loadAppContext();
+
+  // Say "Ca Del Sole is a restaurant"
+  context.quickQuery("Ca Del Sole is a restaurant");
+  const proposalHtml = elements.get("resultBox").innerHTML;
+  assert.match(proposalHtml, /Teach Exception/);
+  assert.match(proposalHtml, /Ca Del Sole/);
+  assert.match(proposalHtml, /Dining \/ Restaurants/);
+  assert.match(proposalHtml, /Chase Freedom Flex/);
+  assert.match(proposalHtml, /mailto:markgendein@gmail\.com\?subject=/);
+
+  // Confirm saving locally + emailing agent
+  context.confirmTeachRule(true);
+  assert.ok(storage.has("which_card_local_overrides_v1"));
+
+  // Subsequent lookup for "Ca Del Sole" resolves immediately via local override
+  context.quickQuery("Ca Del Sole");
+  const lookupHtml = elements.get("resultBox").innerHTML;
+  assert.match(lookupHtml, /Merchant Override \(Local\)/);
+  assert.match(lookupHtml, /Chase Freedom Flex/);
+
+  // Explicit card rule: "Use AAA Daily Advantage at Local Market"
+  const cardProposal = context.parseExceptionRule("Use AAA Daily Advantage at Local Market");
+  assert.equal(cardProposal.merchantName, "Local Market");
+  assert.equal(cardProposal.bestCard, "AAA Daily Advantage");
+  assert.equal(cardProposal.resolved, true);
+
+  // Conversational question should NOT trigger exception mode
+  assert.equal(context.parseExceptionRule("What card is best at Ralphs?"), null);
 });

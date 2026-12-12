@@ -40,6 +40,7 @@ AUDIT_HEADERS = [
     "Recommended Card",
     "Recommended Rate",
     "Status",
+    "Missed Cash Back",
     "Notes",
     "Audited At",
 ]
@@ -334,6 +335,7 @@ def recommend_for_merchant(
                     "bestCard": m.get("Best Card", ""),
                     "rate": m.get("Effective Rate", ""),
                     "backupCard": m.get("Backup Card", ""),
+                    "backupRate": "",
                     "notes": m.get("MCC / Category Note", ""),
                 }
 
@@ -354,6 +356,7 @@ def recommend_for_merchant(
                 "bestCard": r.get("#1 Best Card", ""),
                 "rate": r.get("#1 Earn Rate", ""),
                 "backupCard": r.get("#2 Best Card", ""),
+                "backupRate": r.get("#2 Earn Rate", ""),
                 "notes": r.get("#1 Key Condition / Notes", ""),
             }
 
@@ -367,6 +370,7 @@ def recommend_for_merchant(
             "bestCard": r.get("#1 Best Card", ""),
             "rate": r.get("#1 Earn Rate", ""),
             "backupCard": r.get("#2 Best Card", ""),
+            "backupRate": r.get("#2 Earn Rate", ""),
             "notes": r.get("#1 Key Condition / Notes", ""),
         }
 
@@ -388,8 +392,109 @@ def recommend_for_merchant(
         "bestCard": catch_all.get("#1 Best Card", "OnePay CashRewards Card"),
         "rate": catch_all.get("#1 Earn Rate", "3% through Jan 31, 2027"),
         "backupCard": catch_all.get("#2 Best Card", "Citi Double Cash"),
+        "backupRate": catch_all.get("#2 Earn Rate", "2%"),
         "notes": "No specific bonus category matched; catch-all card applies.",
     }
+
+
+def parse_rate_pct(rate_text: str) -> float | None:
+    """Parse leading percentage or point multiplier (e.g. '7% ...', '3x') as a numeric percent."""
+    text = (rate_text or "").strip()
+    if not text or text.startswith("$"):
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|x\b)", text, re.I)
+    return float(m.group(1)) if m else None
+
+
+def estimate_used_rate_pct(
+    db: dict[str, list[dict[str, str]]],
+    card_used: str,
+    rec: dict[str, str],
+) -> float:
+    """Estimate earn rate (%) of card_used for the matched category/merchant."""
+    if _card_matches_field(card_used, rec.get("bestCard", "")):
+        best_pct = parse_rate_pct(rec.get("rate", ""))
+        if best_pct is not None:
+            return best_pct
+
+    if _card_matches_field(card_used, rec.get("backupCard", "")):
+        backup_pct = parse_rate_pct(rec.get("backupRate", "")) or parse_rate_pct(rec.get("backupCard", ""))
+        if backup_pct is not None:
+            return backup_pct
+
+    cat = (rec.get("category") or "").lower()
+    card_lower = (card_used or "").lower().strip()
+    card_row = next(
+        (c for c in db.get("cards", []) if (c.get("Card Name") or "").lower().strip() == card_lower),
+        None,
+    )
+    bonus_text = (card_row.get("Bonus Categories & Multipliers") or "").lower() if card_row else ""
+    merchant_text = (card_row.get("Merchant-Specific Bonuses") or "").lower() if card_row else ""
+
+    # Category-specific earn rates for cards in the household portfolio
+    if any(k in cat for k in ("dining", "restaurant", "starbucks")):
+        if "freedom flex" in card_lower:
+            return 7.0 if "7%" in (bonus_text + merchant_text) else 3.0
+        if "discover" in card_lower and "restaurant" in (bonus_text + merchant_text):
+            return 5.0
+        if "sapphire preferred" in card_lower or "sam's club" in card_lower:
+            return 3.0
+        if "amazon prime" in card_lower:
+            return 2.0
+    elif any(k in cat for k in ("grocer", "supermarket", "trader joe")):
+        if "aaa daily" in card_lower:
+            return 5.0
+        if "freedom" in card_lower and "q4" in merchant_text and "grocery" in merchant_text:
+            return 5.0
+        if "blue cash everyday" in card_lower:
+            return 3.0
+        if "bofa custom cash" in card_lower:
+            return 2.0
+    elif any(k in cat for k in ("gas", "ev charging", "chevron", "shell", "mobil")):
+        if "sam's club" in card_lower:
+            return 5.0
+        if "aaa daily" in card_lower or "blue cash everyday" in card_lower or "sapphire preferred" in card_lower:
+            return 3.0
+        if "amazon prime" in card_lower:
+            return 2.0
+    elif any(k in cat for k in ("drugstore", "pharmac", "cvs", "walgreens")):
+        if "freedom flex" in card_lower or "aaa daily" in card_lower:
+            return 3.0
+        if "amazon prime" in card_lower:
+            return 2.0
+    elif any(k in cat for k in ("costco", "sam's club", "wholesale")):
+        if "aaa daily" in card_lower:
+            return 3.0
+        if "sam's club" in card_lower and "sam's club" in cat:
+            return 3.0
+        if "bofa custom cash" in card_lower:
+            return 2.0
+    elif any(k in cat for k in ("streaming", "netflix", "disney", "hulu")):
+        if "sapphire preferred" in card_lower or "aaa daily" in card_lower:
+            return 3.0
+    elif any(k in cat for k in ("amazon", "whole foods")):
+        if "amazon prime" in card_lower:
+            return 5.0
+        if "blue cash everyday" in card_lower and "amazon.com" in cat:
+            return 3.0
+    elif "walmart" in cat:
+        if "onepay" in card_lower:
+            return 5.0
+    elif any(k in cat for k in ("vacation rental", "airbnb", "vrbo")):
+        if "sapphire preferred" in card_lower:
+            return 3.0
+    elif "utilities" in cat or "entertainment" in cat:
+        if "discover" in card_lower and ("utilities" in (bonus_text + merchant_text) or "entertainment" in (bonus_text + merchant_text)):
+            return 5.0
+
+    # Fall back to card's Base Earn Rate
+    if card_row:
+        base_pct = parse_rate_pct(card_row.get("Base Earn Rate", ""))
+        if base_pct is not None:
+            return base_pct
+    if "unlimited" in card_lower:
+        return 1.5
+    return 1.0
 
 
 def _card_matches_field(card_used: str, field_value: str) -> bool:
@@ -489,25 +594,35 @@ def audit_accounts(
             rec = recommend_for_merchant(db, clues, payee, desc)
 
             offer_hit = offer_matches.get(str(t.get("id") or ""))
+            best_pct = parse_rate_pct(rec["rate"])
+            used_pct = estimate_used_rate_pct(db, card_used, rec)
+            missed_dollars = 0.0
+            rate_summary = ""
+            if best_pct is not None and best_pct > used_pct:
+                missed_dollars = abs(amount) * (best_pct - used_pct) / 100.0
+                rate_summary = f" (est. {used_pct:g}% vs {best_pct:g}%)"
+
             if _card_matches_field(card_used, rec["bestCard"]):
                 status = "OK"
+                missed_dollars = 0.0
                 note = f"Matched {rec['source']}."
             elif offer_hit:
                 credit_amt, offer_desc = offer_hit
                 status = "OK (Offer)"
+                missed_dollars = 0.0
                 note = f"Targeted offer credit detected (+${credit_amt:.2f}: {offer_desc}); normal pick is {rec['bestCard']}."
             elif _card_matches_field(card_used, rec["backupCard"]):
                 status = "Backup OK"
-                note = f"Used #2/backup card; #1 is {rec['bestCard']} ({rec['rate']})."
+                note = f"Used #2/backup card; #1 is {rec['bestCard']} ({rec['rate']}){rate_summary}."
             elif card_used.lower().strip() not in known_cards:
                 status = "Review"
-                note = f"'{card_used}' is not in Cards tab yet; recommended {rec['bestCard']} ({rec['rate']})."
+                note = f"'{card_used}' is not in Cards tab yet; recommended {rec['bestCard']} ({rec['rate']}){rate_summary}."
             elif rec["source"] == "Catch-All Default":
                 status = "Review"
-                note = f"Uncategorized merchant — if general spend, use {rec['bestCard']} ({rec['rate']}); add to Merchant_Overrides if bonus category."
+                note = f"Uncategorized merchant — if general spend, use {rec['bestCard']} ({rec['rate']}){rate_summary}; add to Merchant_Overrides if bonus category."
             else:
                 status = "Wrong Card"
-                note = f"{rec['source']} ({rec['category']}): use {rec['bestCard']} ({rec['rate']}) instead of {card_used}."
+                note = f"{rec['source']} ({rec['category']}): use {rec['bestCard']} ({rec['rate']}) instead of {card_used}{rate_summary}."
 
             findings.append(
                 {
@@ -520,6 +635,7 @@ def audit_accounts(
                     "Recommended Card": rec["bestCard"],
                     "Recommended Rate": rec["rate"],
                     "Status": status,
+                    "Missed Cash Back": f"${missed_dollars:.2f}",
                     "Notes": note,
                     "Audited At": stamp,
                 }
@@ -537,7 +653,7 @@ def audit_accounts(
 def build_gsheets_batch(findings: list[dict[str, str]]) -> list[dict[str, Any]]:
     rows = [AUDIT_HEADERS] + [[r[h] for h in AUDIT_HEADERS] for r in findings]
     return [
-        {"op": "clear", "range": "Audit_Findings!A2:K500"},
+        {"op": "clear", "range": "Audit_Findings!A2:L500"},
         {"op": "write", "range": "Audit_Findings!A1", "data": rows},
     ]
 
@@ -656,8 +772,8 @@ def main() -> int:
     for row in findings:
         if row["Status"] != "OK":
             print(
-                f"  [{row['Status']}] {row['Date']} {row['Amount']:>8} | {row['Merchant']:<26} | "
-                f"Used: {row['Card Used']} -> Best: {row['Recommended Card']} ({row['Recommended Rate']})"
+                f"  [{row['Status']}] {row['Date']} {row['Amount']:>8} (missed {row['Missed Cash Back']}) | "
+                f"{row['Merchant']:<26} | Used: {row['Card Used']} -> Best: {row['Recommended Card']} ({row['Recommended Rate']})"
             )
 
     if args.csv_out:
