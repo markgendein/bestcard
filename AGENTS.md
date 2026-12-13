@@ -62,7 +62,7 @@ Build a fast, low-friction household credit card rewards lookup and transaction-
 10. **Cloud Scheduling via Private GitHub Repo (`bestcard-sync`) + Google Service Account**
     - Because `markgendein/bestcard` is public (for GitHub Pages), its GitHub Actions logs would be public. Instead, scheduled execution runs in a **private** companion repo (`markgendein/bestcard-sync`) using `.github/workflows/daily-sync.yml` (template at `scripts/github-actions-template/daily-sync.yml`), which checks out `markgendein/bestcard` at runtime (zero duplicated code).
     - Uses a **Google Cloud Service Account** (`scripts/sheets_client.py` + `GOOGLE_SERVICE_ACCOUNT_JSON` secret, shared as Editor on the spreadsheet) to bypass Google Advanced Protection and run headless.
-    - Runs `scripts/run_sync.py` daily at ~6:15 AM PT (`15 14 * * *` UTC) and via manual `workflow_dispatch`: processes `Form Responses 1` -> `Merchant_Overrides` first, then audits the last 14 days of SimpleFIN transactions -> `Audit_Findings`.
+    - Runs `scripts/run_sync.py` daily at ~6:23 AM PT (`23 14 * * *` UTC, off-peak minute, using `actions/checkout@v7` and `actions/setup-python@v7`) and via manual `workflow_dispatch`: processes `Form Responses 1` -> `Merchant_Overrides` first, then audits the last 14 days of SimpleFIN transactions -> `Audit_Findings`.
 
 11. **Automated Testing & Dev Tooling**
     - Added Node.js JS/DOM unit tests (`tests/test_logic.mjs`, run via `node --test tests/test_logic.mjs`), Python static/audit/inbox/sync unit tests (`tests/test_bestcard.py`, `tests/test_audit.py`, `tests/test_rule_inbox.py`, `tests/test_sync.py`, run via `python -m unittest discover -s tests -v`), and a browser test runner (`tests/test_app.html`).

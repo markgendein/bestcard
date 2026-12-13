@@ -12,8 +12,8 @@ name: Which Card Daily Sync
 
 on:
   schedule:
-    # Runs daily at 14:15 UTC (6:15 AM PST / 7:15 AM PDT)
-    - cron: "15 14 * * *"
+    # Runs daily at 14:23 UTC (6:23 AM PST / 7:23 AM PDT — off-peak minute avoids :00/:15/:30 spikes)
+    - cron: "23 14 * * *"
   workflow_dispatch:
     inputs:
       days:
@@ -26,13 +26,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout bestcard scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: markgendein/bestcard
           ref: main
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
