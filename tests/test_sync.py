@@ -36,7 +36,7 @@ class TestRunSync(unittest.TestCase):
         def dicts_to_matrix(rows, headers):
             return [headers] + [[r.get(h, "") for h in headers] for r in rows]
 
-        card_headers = ["Card Name", "Issuer", "Network", "Annual Fee", "Cardholder", "Base Earn Rate", "Bonus Categories & Multipliers"]
+        card_headers = ["Card Name", "Issuer", "Network", "Annual Fee", "Cardholder", "Base Earn Rate", "Bonus Categories & Multipliers", "Preference"]
         rule_headers = ["Category", "#1 Best Card", "#1 Earn Rate", "#1 Key Condition / Notes", "#2 Best Card", "#2 Earn Rate", "Watch-Out"]
         override_headers = ["Merchant Name", "Keywords / Aliases", "Best Card", "Effective Rate", "Backup Card", "MCC / Category Note"]
 
@@ -49,6 +49,7 @@ class TestRunSync(unittest.TestCase):
                     ["Timestamp", "Request", "Details", "Status"],
                     ["12/12/2026 15:39:01", "Ca Del Sole is a restaurant", "", ""],
                     ["12/11/2026 10:00:00", "Already Handled is groceries", "", "Processed (2026-12-11)"],
+                    ["12/13/2026 09:10:00", "[FIX ME] US Postal Service: Not streaming", '{"type":"fix_me","query":"US Postal Service","feedback":"Not streaming"}', ""],
                 ],
             }
         )
@@ -94,17 +95,20 @@ class TestRunSync(unittest.TestCase):
         )
 
         self.assertEqual(summary["rules_processed"], 1)
+        self.assertEqual(summary["rules_for_review"], 1)
         self.assertEqual(summary["rules_skipped"], 0)
         self.assertEqual(summary["transactions_audited"], 2)
         # CA DEL SOLE was resolved as OK because the Form rule ran BEFORE the audit!
         self.assertEqual(summary["status_counts"], {"OK": 1, "Wrong Card": 1})
 
-        # Batch 1: Merchant_Overrides append + Form Responses 1 status mark
+        # Batch 1: Merchant_Overrides append + Form Responses 1 Processed + Needs Code Review
         self.assertEqual(len(fake_client.applied_batches), 2)
         override_batch = fake_client.applied_batches[0]
         self.assertEqual(override_batch[0]["op"], "append")
         self.assertEqual(override_batch[0]["data"][0][0], "Ca Del Sole")
         self.assertEqual(override_batch[1]["range"], "'Form Responses 1'!D2")
+        self.assertEqual(override_batch[2]["range"], "'Form Responses 1'!D4")
+        self.assertIn("Needs Code Review", override_batch[2]["data"][0][0])
 
         # Batch 2: Audit_Findings clear + write with Missed Cash Back
         audit_batch = fake_client.applied_batches[1]

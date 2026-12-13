@@ -346,27 +346,103 @@ def is_deal_active(rate_text: str, as_of: datetime.date | None = None) -> bool:
     return True
 
 
-def _resolve_rule_for_date(rule: dict[str, str], source: str, cat_label: str, as_of: datetime.date | None) -> dict[str, str]:
-    primary_card = rule.get("#1 Best Card", "")
+GENERIC_CATEGORY_STOPWORDS = {
+    "service", "services", "store", "stores", "shop", "shops", "club", "clubs",
+    "card", "cards", "charge", "live", "select", "online", "local", "everywhere",
+    "else", "other", "general", "all", "inc", "llc", "corp", "payment", "payments",
+    "usa", "us", "postal", "market",
+}
+
+
+def get_card_preference(db: dict, card_name: str) -> float:
+    """Return numeric Preference rank from Cards tab (lower = more preferred; inf if unset)."""
+    clean = normalize_match_text(re.sub(r"\([^)]*\)", "", card_name or ""))
+    if not clean:
+        return float("inf")
+    for c in db.get("cards", []):
+        n = normalize_match_text(c.get("Card Name", ""))
+        if n and (n == clean or clean.startswith(n) or n.startswith(clean)):
+            raw_pref = str(c.get("Preference") or "").strip()
+            try:
+                val = float(raw_pref)
+                if val > 0:
+                    return val
+            except ValueError:
+                pass
+            return float("inf")
+    return float("inf")
+
+
+def pick_preferred_card(db: dict, card_field: str) -> tuple[str, list[str], float]:
+    raw = (card_field or "").strip()
+    if not raw or "/" not in raw:
+        return raw, [], get_card_preference(db, raw)
+    parts = [p.strip() for p in raw.split("/") if p.strip()]
+    if len(parts) < 2:
+        return raw, [], get_card_preference(db, raw)
+    ranked = sorted(
+        [(get_card_preference(db, p), idx, p) for idx, p in enumerate(parts)]
+    )
+    chosen = ranked[0][2]
+    others = [item[2] for item in ranked[1:]]
+    return chosen, others, ranked[0][0]
+
+
+def _resolve_rule_for_date(
+    db: dict,
+    rule: dict[str, str],
+    source: str,
+    cat_label: str,
+    as_of: datetime.date | None,
+) -> dict[str, str]:
+    primary_raw = rule.get("#1 Best Card", "")
     primary_rate = rule.get("#1 Earn Rate", "")
-    if is_deal_active(f"{primary_card} {primary_rate}", as_of) or not rule.get("#2 Best Card"):
+    secondary_raw = rule.get("#2 Best Card", "")
+    secondary_rate = rule.get("#2 Earn Rate", "")
+
+    st1 = is_deal_active(f"{primary_raw} {primary_rate}", as_of)
+    st2 = is_deal_active(f"{secondary_raw} {secondary_rate}", as_of)
+    chosen1, others1, pref1 = pick_preferred_card(db, primary_raw)
+    chosen2, others2, pref2 = pick_preferred_card(db, secondary_raw)
+
+    if not st1 and secondary_raw:
         return {
             "source": source,
             "category": cat_label,
-            "bestCard": primary_card,
-            "rate": primary_rate,
-            "backupCard": rule.get("#2 Best Card", ""),
-            "backupRate": rule.get("#2 Earn Rate", ""),
-            "notes": rule.get("#1 Key Condition / Notes", ""),
+            "bestCard": chosen2,
+            "rate": secondary_rate,
+            "backupCard": " / ".join(others2),
+            "backupRate": secondary_rate if others2 else "",
+            "notes": f"Skipped inactive promo ({primary_raw} {primary_rate}). {rule.get('#2 Key Condition / Notes', '')}".strip(),
         }
+
+    # Soft tie-breaker: if #1 and #2 are both active and earn the exact same numeric rate, lower Preference wins
+    r1 = parse_rate_pct(primary_rate)
+    r2 = parse_rate_pct(secondary_rate)
+    if st1 and st2 and secondary_raw and r1 is not None and r2 is not None and r1 == r2 and pref2 < pref1:
+        return {
+            "source": source,
+            "category": cat_label,
+            "bestCard": chosen2,
+            "rate": secondary_rate,
+            "backupCard": chosen1,
+            "backupRate": primary_rate,
+            "notes": f"Tie-breaker: preferred card (Pref #{pref2:g}). {rule.get('#2 Key Condition / Notes', '')}".strip(),
+        }
+
+    backup_str = (
+        f"{chosen2}{' / ' + ' / '.join(others2) if others2 else ''}"
+        if secondary_raw
+        else (" / ".join(others1) if others1 else "")
+    )
     return {
         "source": source,
         "category": cat_label,
-        "bestCard": rule.get("#2 Best Card", ""),
-        "rate": rule.get("#2 Earn Rate", ""),
-        "backupCard": "",
-        "backupRate": "",
-        "notes": f"Skipped inactive promo ({primary_card} {primary_rate}). {rule.get('#2 Key Condition / Notes', '')}".strip(),
+        "bestCard": chosen1,
+        "rate": primary_rate,
+        "backupCard": backup_str,
+        "backupRate": secondary_rate if secondary_raw else (primary_rate if others1 else ""),
+        "notes": rule.get("#1 Key Condition / Notes", ""),
     }
 
 
@@ -418,11 +494,19 @@ def infer_category(db: dict, clues: list[dict], query_lower: str) -> tuple[dict[
         if rule:
             return rule, rule.get("Category", "Dining / Restaurants")
 
-    # Token fallback against category names only (avoid noisy notes matches on bank strings)
-    tokens = [t for t in re.split(r"[^a-z0-9]+", q_norm) if len(t) >= 4]
+    # Token fallback against meaningful whole words in category names only (avoid generic stopwords like "service")
+    tokens = [
+        t
+        for t in re.split(r"[^a-z0-9]+", q_norm)
+        if len(t) >= 4 and t not in GENERIC_CATEGORY_STOPWORDS
+    ]
     for rule in db.get("categoryRules", []):
-        cat_lower = normalize_match_text(rule.get("Category", ""))
-        if any(t in cat_lower for t in tokens):
+        cat_words = {
+            w
+            for w in re.split(r"[^a-z0-9]+", normalize_match_text(rule.get("Category", "")))
+            if len(w) >= 4 and w not in GENERIC_CATEGORY_STOPWORDS
+        }
+        if any(t in cat_words for t in tokens):
             return rule, rule.get("Category", "")
     return None
 
@@ -493,13 +577,13 @@ def recommend_for_merchant(
         if (cat and cat in query) or any(
             re.search(rf"(^|\b){re.escape(w)}(\b|$)", query) for w in words
         ):
-            return _resolve_rule_for_date(r, "Category Rule", r.get("Category", ""), as_of)
+            return _resolve_rule_for_date(db, r, "Category Rule", r.get("Category", ""), as_of)
 
     # 3. Merchant-to-Category inference
     inferred = infer_category(db, clues, query)
     if inferred:
         r, cat_label = inferred
-        return _resolve_rule_for_date(r, "Inferred Category", cat_label, as_of)
+        return _resolve_rule_for_date(db, r, "Inferred Category", cat_label, as_of)
 
     # 4. Catch-All fallback
     catch_all = (
@@ -514,7 +598,7 @@ def recommend_for_merchant(
         or {}
     )
     resolved_catch = _resolve_rule_for_date(
-        catch_all, "Catch-All Default", "Uncategorized / General Spend", as_of
+        db, catch_all, "Catch-All Default", "Uncategorized / General Spend", as_of
     )
     if not resolved_catch["bestCard"]:
         resolved_catch["bestCard"] = "OnePay CashRewards Card"
@@ -739,6 +823,17 @@ def audit_accounts(
                 status = "OK (Offer)"
                 missed_dollars = 0.0
                 note = f"Targeted offer credit detected (+${credit_amt:.2f}: {offer_desc}); normal pick is {rec['bestCard']}."
+            elif best_pct is not None and (used_pct >= best_pct or missed_dollars < 0.005):
+                status = "OK (Tie)"
+                missed_dollars = 0.0
+                pref_best = get_card_preference(db, rec["bestCard"])
+                pref_used = get_card_preference(db, card_used)
+                pref_note = (
+                    f" (preferred card is {rec['bestCard']}, Pref #{pref_best:g})"
+                    if pref_best < pref_used
+                    else ""
+                )
+                note = f"Same earn rate ({used_pct:g}% vs {best_pct:g}%); no missed cash back{pref_note}."
             elif _card_matches_field(card_used, rec["backupCard"]):
                 status = "Backup OK"
                 note = f"Used #2/backup card; #1 is {rec['bestCard']} ({rec['rate']}){rate_summary}."

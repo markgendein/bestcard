@@ -57,27 +57,33 @@ def run_sync(
     if not db["cards"]:
         raise RuntimeError("Cards tab is empty; aborting sync.")
 
-    # Step 1: Process any unprocessed Form Responses 1 rule requests
+    # Step 1: Process any unprocessed Form Responses 1 rule requests & Fix Me feedback
     pending = inbox.extract_pending_rows_from_matrix(form_rows)
     new_overrides: list[dict[str, str]] = []
     processed_rows: list[int] = []
+    review_rows: list[int] = []
     skipped_rows: list[tuple[int, str]] = []
 
     for row_num, req_text, details_text in pending:
+        is_fix_me = inbox.is_fix_me_request(req_text, details_text)
         parsed = inbox.parse_rule_text(req_text, db, clues, details_json=details_text)
-        if not parsed and gemini_api_key:
+        if not parsed and not is_fix_me and gemini_api_key:
             parsed = inbox.classify_rule_with_gemini(req_text, db, gemini_api_key)
         if parsed:
             new_overrides.append(parsed)
             processed_rows.append(row_num)
+        elif is_fix_me:
+            # Logic/bug feedback stays queued as Needs Code Review rather than creating a bogus override
+            review_rows.append(row_num)
         else:
             skipped_rows.append((row_num, req_text))
 
-    if new_overrides:
+    if new_overrides or review_rows:
         override_ops = inbox.build_override_batch(
             new_overrides,
             db["merchantOverrides"],
             processed_sheet_rows=processed_rows,
+            review_sheet_rows=review_rows,
             inbox_sheet=inbox.DEFAULT_INBOX_SHEET,
         )
         if not dry_run:
@@ -105,6 +111,7 @@ def run_sync(
 
     return {
         "rules_processed": len(new_overrides),
+        "rules_for_review": len(review_rows),
         "rules_skipped": len(skipped_rows),
         "transactions_audited": len(findings),
         "status_counts": status_counts,

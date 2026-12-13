@@ -212,11 +212,11 @@ test("Merchant-to-Category inference classifies un-overridden merchants", () => 
 
   const cases = [
     ["Ralphs", /Inferred Category/, /Groceries \/ Supermarkets/, /AAA Daily Advantage/],
-    ["Chevron", /Inferred Category/, /Gas & EV Charging/, /Sam's Club Mastercard/],
+    ["Chevron", /Inferred Category/, /Gas &amp; EV Charging/, /Sam's Club Mastercard/],
     ["Starbucks", /Inferred Category/, /Dining \/ Restaurants/, /Chase Freedom Flex/],
     ["Netflix", /Inferred Category/, /Streaming Services/, /Chase Sapphire Preferred/],
     ["PG&E", /Inferred Category/, /Utilities/, /Discover It/],
-    ["AMC", /Inferred Category/, /Entertainment & Live Events/, /Discover It/],
+    ["AMC", /Inferred Category/, /Entertainment &amp; Live Events/, /Discover It/],
     ["Harbor Freight", /Inferred Category/, /Home Improvement/, /BofA Custom Cash/],
     ["Macy's", /Inferred Category/, /Department Stores/, /OnePay CashRewards Card/],
     ["Kohl\u2019s", /Inferred Category/, /Department Stores/, /OnePay CashRewards Card/],
@@ -403,16 +403,28 @@ test("Date-window guard hides future deals until start date and flips expired pr
   const janPick = context.resolveActiveRuleCard(futureRule, new Date(2027, 0, 15));
   assert.equal(janPick.bestCard, "Discover It");
 
-  // Catch-all OnePay promo expires Jan 31, 2027 -> flips to Citi Double Cash in Feb 2027
+  // Catch-All OnePay promo expires Jan 31, 2027 -> flips to preferred 2% card (Fidelity Pref #1 over Citi Double Pref #2)
   const catchAllRule = {
     Category: "Everywhere Else (Catch-All)",
     "#1 Best Card": "OnePay CashRewards Card",
     "#1 Earn Rate": "3% through Jan 31, 2027",
-    "#2 Best Card": "Citi Double Cash",
+    "#2 Best Card": "Citi Double Cash / Fidelity Rewards Visa Signature",
     "#2 Earn Rate": "2%",
   };
   assert.equal(context.resolveActiveRuleCard(catchAllRule, new Date(2027, 0, 15)).bestCard, "OnePay CashRewards Card");
-  assert.equal(context.resolveActiveRuleCard(catchAllRule, new Date(2027, 1, 5)).bestCard, "Citi Double Cash");
+  assert.equal(context.resolveActiveRuleCard(catchAllRule, new Date(2027, 1, 5)).bestCard, "Fidelity Rewards Visa Signature");
+
+  // Direct #1 vs #2 tie: Fidelity (Pref #1) beats Citi Double Cash (Pref #2) at 2%
+  const tiedRule = {
+    Category: "Flat 2% Tie",
+    "#1 Best Card": "Citi Double Cash",
+    "#1 Earn Rate": "2%",
+    "#2 Best Card": "Fidelity Rewards Visa Signature",
+    "#2 Earn Rate": "2%",
+  };
+  const tiePick = context.resolveActiveRuleCard(tiedRule, new Date(2026, 11, 13));
+  assert.equal(tiePick.bestCard, "Fidelity Rewards Visa Signature");
+  assert.match(tiePick.notes, /Tie-breaker: preferred card/);
 
   // Hybrid ongoing rate stays active after Q4 ends
   const diningRule = {
@@ -423,4 +435,50 @@ test("Date-window guard hides future deals until start date and flips expired pr
     "#2 Earn Rate": "3%",
   };
   assert.equal(context.resolveActiveRuleCard(diningRule, new Date(2027, 1, 5)).bestCard, "Chase Freedom Flex");
+});
+
+test("Generic stopwords like 'service' do not misclassify US Postal Service as Streaming", () => {
+  const { context, elements } = loadAppContext();
+  context.quickQuery("US Postal Service");
+  const html = elements.get("resultBox").innerHTML;
+  assert.match(html, /Catch-All Default/);
+  assert.match(html, /OnePay CashRewards Card/);
+  assert.doesNotMatch(html, /Streaming Services/);
+});
+
+test("Fix Me button submits structured feedback and supports both logic bugs and overrides", async () => {
+  const fetchCalls = [];
+  const { context, elements, storage } = loadAppContext({
+    fetchImpl: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return { ok: true, text: async () => "" };
+    },
+  });
+
+  context.quickQuery("US Postal Service");
+  assert.match(elements.get("resultBox").innerHTML, /Fix Me/);
+
+  context.openFixMeForm();
+  assert.match(elements.get("fixMePanel").innerHTML, /fixMeInput/);
+
+  // Case 1: Matching-logic feedback (not an override)
+  elements.get("fixMeInput").value = "US Postal Service should not match streaming";
+  await context.submitFixMeFeedback();
+  assert.equal(fetchCalls.length, 1);
+  assert.match(fetchCalls[0].opts.body.get("entry.801428385"), /^\[FIX ME\] US Postal Service:/);
+  const details1 = JSON.parse(fetchCalls[0].opts.body.get("entry.1436485248"));
+  assert.equal(details1.type, "fix_me");
+  assert.equal(details1.suggestedOverride, null);
+  assert.match(elements.get("fixMePanel").innerHTML, /Feedback Sent/);
+
+  // Case 2: Direct override via Fix Me ("is a restaurant")
+  context.quickQuery("Bistro Unknown");
+  context.openFixMeForm();
+  elements.get("fixMeInput").value = "is a restaurant";
+  await context.submitFixMeFeedback();
+  assert.equal(fetchCalls.length, 2);
+  const details2 = JSON.parse(fetchCalls[1].opts.body.get("entry.1436485248"));
+  assert.equal(details2.suggestedOverride.merchantName, "Bistro Unknown");
+  assert.equal(details2.suggestedOverride.bestCard, "Chase Freedom Flex");
+  assert.ok(storage.has("which_card_local_overrides_v1"));
 });

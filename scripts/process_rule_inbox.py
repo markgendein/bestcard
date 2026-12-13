@@ -60,6 +60,19 @@ def find_card_fuzzy(db: dict, raw_card: str) -> dict[str, str] | None:
     return None
 
 
+def is_fix_me_request(raw_text: str, details_json: str = "") -> bool:
+    if (raw_text or "").strip().lower().startswith("[fix me]"):
+        return True
+    if details_json:
+        try:
+            d = json.loads(details_json)
+            if isinstance(d, dict) and d.get("type") == "fix_me":
+                return True
+        except json.JSONDecodeError:
+            pass
+    return False
+
+
 def parse_rule_text(
     raw_text: str,
     db: dict[str, list[dict[str, str]]],
@@ -69,6 +82,53 @@ def parse_rule_text(
     """Parse a natural-language exception (plus optional PWA Details JSON) into a Merchant_Overrides row."""
     text = (raw_text or "").strip()
     if not text and not details_json:
+        return None
+
+    # Handle [FIX ME] structured payloads cleanly
+    if details_json:
+        try:
+            d = json.loads(details_json)
+            if isinstance(d, dict) and d.get("type") == "fix_me":
+                suggested = d.get("suggestedOverride")
+                if isinstance(suggested, dict) and suggested.get("merchantName") and suggested.get("bestCard"):
+                    return {
+                        "Merchant Name": str(suggested["merchantName"]).strip(),
+                        "Keywords / Aliases": str(suggested.get("keywords") or suggested["merchantName"]).strip().lower(),
+                        "Best Card": str(suggested["bestCard"]).strip(),
+                        "Effective Rate": str(suggested.get("rate") or "").strip(),
+                        "Backup Card": str(suggested.get("backupCard") or "").strip(),
+                        "MCC / Category Note": str(suggested.get("note") or f'Fix Me feedback: "{d.get("feedback", "")}"').strip(),
+                    }
+                feedback = str(d.get("feedback") or "").strip()
+                query = str(d.get("query") or "").strip()
+                # Try parsing direct merchant override phrases inside Fix Me feedback
+                for candidate in (
+                    feedback,
+                    f"{query} {feedback}" if query and re.match(r"^(?:is|codes\s+as|should\s+be|should\s+use)\b", feedback, re.I) else "",
+                    f"{feedback} at {query}" if query and re.match(r"^(?:always\s+)?use\s+", feedback, re.I) and not re.search(r"\b(?:at|for|on)\b", feedback, re.I) else "",
+                ):
+                    if candidate:
+                        parsed_fb = parse_rule_text(candidate, db, clues, details_json="")
+                        if parsed_fb:
+                            return parsed_fb
+                return None
+        except json.JSONDecodeError:
+            pass
+
+    if text.lower().startswith("[fix me]"):
+        # Unstructured [FIX ME] prefix without JSON details: strip prefix and try parsing
+        stripped = re.sub(r"^\[fix me\]\s*", "", text, flags=re.I)
+        if ":" in stripped:
+            q_part, fb_part = [p.strip() for p in stripped.split(":", 1)]
+            for candidate in (
+                fb_part,
+                f"{q_part} {fb_part}" if q_part and re.match(r"^(?:is|codes\s+as|should\s+be|should\s+use)\b", fb_part, re.I) else "",
+                f"{fb_part} at {q_part}" if q_part and re.match(r"^(?:always\s+)?use\s+", fb_part, re.I) and not re.search(r"\b(?:at|for|on)\b", fb_part, re.I) else "",
+            ):
+                if candidate:
+                    parsed_fb = parse_rule_text(candidate, db, clues, details_json="")
+                    if parsed_fb:
+                        return parsed_fb
         return None
 
     # If this is a structured email body, grab the Request: line first
@@ -211,10 +271,11 @@ def build_override_batch(
     new_rows: list[dict[str, str]],
     existing_overrides: list[dict[str, str]],
     processed_sheet_rows: list[int] | None = None,
+    review_sheet_rows: list[int] | None = None,
     inbox_sheet: str = DEFAULT_INBOX_SHEET,
     status_label: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Build gsheets mutate batch ops for Merchant_Overrides + marking Form Responses Processed."""
+    """Build gsheets mutate batch ops for Merchant_Overrides + marking Form Responses status."""
     existing_idx = {
         (m.get("Merchant Name") or "").lower().strip(): i + 2
         for i, m in enumerate(existing_overrides)
@@ -246,14 +307,25 @@ def build_override_batch(
             }
         )
 
+    today_str = datetime.date.today().isoformat()
     if processed_sheet_rows:
-        label = status_label or f"Processed ({datetime.date.today().isoformat()})"
+        label = status_label or f"Processed ({today_str})"
         for row_num in processed_sheet_rows:
             ops.append(
                 {
                     "op": "write",
                     "range": f"'{inbox_sheet}'!D{row_num}",
                     "data": [[label]],
+                }
+            )
+    if review_sheet_rows:
+        review_label = f"Needs Code Review ({today_str})"
+        for row_num in review_sheet_rows:
+            ops.append(
+                {
+                    "op": "write",
+                    "range": f"'{inbox_sheet}'!D{row_num}",
+                    "data": [[review_label]],
                 }
             )
     return ops
@@ -276,7 +348,12 @@ def extract_pending_rows_from_matrix(rows: list[list[Any]]) -> list[tuple[int, s
         status_text = str(row[3]).strip().lower() if len(row) > 3 and row[3] else ""
         if not request_text:
             continue
-        if status_text.startswith("processed") or status_text.startswith("ignored"):
+        if (
+            status_text.startswith("processed")
+            or status_text.startswith("ignored")
+            or status_text.startswith("needs code review")
+            or status_text.startswith("resolved")
+        ):
             continue
         pending.append((idx, request_text, details_text))
     return pending

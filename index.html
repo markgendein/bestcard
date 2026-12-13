@@ -133,6 +133,11 @@
       cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
     }
     .btn-action.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .fixme-panel {
+      margin-top: 12px; padding: 12px; border-radius: 12px;
+      background: #f8fafc; border: 1px solid var(--border);
+    }
+    .fixme-panel input { width: 100%; margin-top: 8px; padding: 10px 12px; font-size: 0.92rem; }
   </style>
 </head>
 <body>
@@ -372,9 +377,9 @@
         { "Card Name": "Chase Sapphire Preferred", "Issuer": "Chase", "Network": "Visa", "Annual Fee": "$95", "Cardholder": "Mark", "Base Earn Rate": "1x everywhere", "Bonus Categories & Multipliers": "5x Chase Travel; 5x Lyft; 3x Dining; 3x Gas Stations & EV Charging; 3x Vacation Rentals; 3x Select Streaming; 3x Online Grocery", "Annual Credits": "$100 Chase Travel Hotel Credit/yr", "Foreign Transaction Fee": "None (0%)" },
         { "Card Name": "BofA Custom Cash", "Issuer": "Bank of America", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "3% (6% yr1) on chosen category; 2% Grocery Stores; 2% Wholesale Clubs", "Spending Caps": "$2,500 combined per quarter on 3%/2% categories", "Foreign Transaction Fee": "3%" },
         { "Card Name": "Citi Custom Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% on top eligible spend category automatically each billing cycle (up to $500/mo)", "Spending Caps": "$500/billing cycle on auto-selected 5% category", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard — accepted at Costco.com online only (U.S. Costco warehouses accept Visa only; Wholesale Clubs excluded from 5%)" },
-        { "Card Name": "Citi Double Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (1% buy + 1% pay)", "Bonus Categories & Multipliers": "Flat 2% on all purchases", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard — accepted widely and on Costco.com (U.S. Costco warehouses accept Visa only in-store)" },
+        { "Card Name": "Citi Double Cash", "Issuer": "Citi", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (1% buy + 1% pay)", "Bonus Categories & Multipliers": "Flat 2% on all purchases", "Foreign Transaction Fee": "3%", "Acceptance Restrictions": "Mastercard — accepted widely and on Costco.com (U.S. Costco warehouses accept Visa only in-store)", "Preference": "2" },
         { "Card Name": "Discover It", "Issuer": "Discover", "Network": "Discover", "Annual Fee": "$0", "Cardholder": "Yael", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Rotating Quarterly Categories (up to $1,500/qtr, must activate; Q4 2026: Restaurants, Entertainment, Utilities; Q1 2027: Grocery, Home Improvement, Dept Stores)", "Spending Caps": "$1,500/quarter on rotating 5% categories", "Foreign Transaction Fee": "None (0%)", "Acceptance Restrictions": "Not accepted at Costco" },
-        { "Card Name": "Fidelity Rewards Visa Signature", "Issuer": "Elan Financial Services", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (deposited to Fidelity account)", "Bonus Categories & Multipliers": "Flat 2% cash back to eligible Fidelity account", "Foreign Transaction Fee": "1%" },
+        { "Card Name": "Fidelity Rewards Visa Signature", "Issuer": "Elan Financial Services", "Network": "Visa", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "2% everywhere (deposited to Fidelity account)", "Bonus Categories & Multipliers": "Flat 2% cash back to eligible Fidelity account", "Foreign Transaction Fee": "1%", "Preference": "1" },
         { "Card Name": "Sam's Club Mastercard", "Issuer": "Synchrony", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "1% everywhere", "Bonus Categories & Multipliers": "5% Gas & EV Charging (up to $6,000/yr); 3% Dining; 3% Sam's Club with Plus membership", "Spending Caps": "$6,000/yr on 5% gas category", "Foreign Transaction Fee": "None (0%)" },
         { "Card Name": "OnePay CashRewards Card", "Issuer": "Synchrony Bank / OnePay", "Network": "Mastercard", "Annual Fee": "$0", "Cardholder": "Mark", "Base Earn Rate": "3% catch-all through Jan 31, 2027 (1.5% thereafter)", "Bonus Categories & Multipliers": "5% Walmart with Walmart+ (3% without Walmart+)", "Notes": "Introductory 3% catch-all through Jan 31, 2027" }
       ],
@@ -391,9 +396,9 @@
         { "Category": "Utilities (Electric, Water, Gas, Internet, Phone)", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q4 2026, through Dec 31)", "#1 Key Condition / Notes": "5% on utilities, internet, cable, and phone bills paid online/by phone (up to $1,500/qtr, must activate).", "#2 Best Card": "OnePay CashRewards Card", "#2 Earn Rate": "3% through Jan 31, 2027 (then 2% Citi Double Cash)", "Watch-Out": "In-store carrier payments generally don't qualify; ends Dec 31, 2026." },
         { "Category": "Entertainment & Live Events", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q4 2026, through Dec 31)", "#1 Key Condition / Notes": "Discover It 5% Entertainment in Q4 2026 (movies, concerts, theme parks, through Dec 31); Citi Custom Cash 5% Live Entertainment year-round if top monthly category.", "#2 Best Card": "Citi Custom Cash", "#2 Earn Rate": "5% (Live Entertainment, up to $500/mo)", "Watch-Out": "Discover Q4 Entertainment ends Dec 31, 2026 and excludes digital streaming." },
         { "Category": "Home Improvement / Hardware", "#1 Best Card": "BofA Custom Cash", "#1 Earn Rate": "3% (or 6% yr1 if Home Imprv chosen)", "#1 Key Condition / Notes": "Select Home Improvement as BofA 3% category (up to $2,500/qtr); Discover It earns 5% in Q1 2027.", "#2 Best Card": "Citi Custom Cash / Discover It (Q1 2027)", "#2 Earn Rate": "5% (if top monthly category / Q1 2027)", "Watch-Out": "Discover 5% starts Jan 1, 2027 and requires activation." },
-        { "Category": "Department Stores", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027 (then Citi Double Cash 2%). Starting Jan 1, 2027, switch to Discover It (5% Department Stores in Q1 2027: Jan 1 - Mar 31, activation open).", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "Discover It 5% Department Stores starts Jan 1, 2027 (not active yet in Dec 2026); excludes Walmart and Target." },
+        { "Category": "Department Stores", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027 (then Citi Double Cash 2%). Starting Jan 1, 2027, switch to Discover It (5% Department Stores in Q1 2027: Jan 1 - Mar 31, activation open).", "#2 Best Card": "Fidelity Rewards Visa Signature / Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "Discover It 5% Department Stores starts Jan 1, 2027 (not active yet in Dec 2026); excludes Walmart and Target." },
         { "Category": "Walmart", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "5% with Walmart+ / 3% without", "#1 Key Condition / Notes": "5% requires linked Walmart+ membership; otherwise 3% at Walmart.", "#2 Best Card": "Chase Freedom Flex", "#2 Earn Rate": "Use applicable current rate", "Watch-Out": "Excludes Sam's Club and certain third-party/affiliate purchases." },
-        { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter (switch to Citi Double Cash Feb 1, 2027).", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
+        { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter (switch to Fidelity Visa / Citi Double Cash Feb 1, 2027).", "#2 Best Card": "Fidelity Rewards Visa Signature / Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
       ],
       merchantOverrides: [
         { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% through Jan 31, 2027", "Backup Card": "Citi Double Cash (2%)", "MCC / Category Note": "Car washes usually code as Automotive / Car Wash (non-gas)." },
@@ -413,6 +418,7 @@
     let walletFilter = "ALL";
     let auditFilter = "WRONG";
     let pendingRuleDraft = null;
+    let lastLookupContext = null;
     let recognition = null;
     let isListening = false;
     let speakAloud = false;
@@ -515,28 +521,100 @@
       return { active: true, state: "active", reason: "" };
     }
 
+    const GENERIC_CATEGORY_STOPWORDS = new Set([
+      "service", "services", "store", "stores", "shop", "shops", "club", "clubs",
+      "card", "cards", "charge", "live", "select", "online", "local", "everywhere",
+      "else", "other", "general", "all", "inc", "llc", "corp", "payment", "payments",
+      "usa", "us", "postal", "market"
+    ]);
+
+    function parseRatePct(rateText) {
+      const s = String(rateText || "").trim();
+      if (!s || s.startsWith("$")) return null;
+      const m = s.match(/(\d+(?:\.\d+)?)\s*(?:%|x\b)/i);
+      return m ? Number(m[1]) : null;
+    }
+
+    function getCardPreference(cardName) {
+      if (!cardName) return Infinity;
+      const clean = normalizeMatchText(String(cardName).replace(/\([^)]*\)/g, ""));
+      const card = DB.cards.find(c => {
+        const n = normalizeMatchText(c["Card Name"]);
+        return n === clean || (n && (clean.startsWith(n) || n.startsWith(clean)));
+      });
+      if (!card) return Infinity;
+      const num = Number(String(card["Preference"] ?? "").trim());
+      return Number.isFinite(num) && num > 0 ? num : Infinity;
+    }
+
+    function pickPreferredFromList(cardField) {
+      const raw = String(cardField || "").trim();
+      if (!raw || !raw.includes("/")) return { chosen: raw, others: [], pref: getCardPreference(raw) };
+      const parts = raw.split("/").map(s => s.trim()).filter(Boolean);
+      if (parts.length < 2) return { chosen: raw, others: [], pref: getCardPreference(raw) };
+      const ranked = parts.map((p, idx) => ({
+        name: p,
+        pref: getCardPreference(p),
+        idx
+      }));
+      ranked.sort((a, b) => (a.pref !== b.pref ? a.pref - b.pref : a.idx - b.idx));
+      return {
+        chosen: ranked[0].name,
+        others: ranked.slice(1).map(x => x.name),
+        pref: ranked[0].pref
+      };
+    }
+
     function resolveActiveRuleCard(rule, now = new Date()) {
-      const primaryCard = rule["#1 Best Card"] || "";
+      const primaryCardRaw = rule["#1 Best Card"] || "";
       const primaryRate = rule["#1 Earn Rate"] || "";
-      const st = getDealStatus(`${primaryCard} ${primaryRate}`, now);
-      if (st.active || !rule["#2 Best Card"]) {
+      const secondaryCardRaw = rule["#2 Best Card"] || "";
+      const secondaryRate = rule["#2 Earn Rate"] || "";
+
+      const st1 = getDealStatus(`${primaryCardRaw} ${primaryRate}`, now);
+      const st2 = getDealStatus(`${secondaryCardRaw} ${secondaryRate}`, now);
+
+      const pick1 = pickPreferredFromList(primaryCardRaw);
+      const pick2 = pickPreferredFromList(secondaryCardRaw);
+
+      if (!st1.active && secondaryCardRaw) {
+        const prefix = st1.state === "upcoming"
+          ? `Using active card now — ${primaryCardRaw} (${primaryRate}) ${st1.reason}.`
+          : `${primaryCardRaw} promo (${primaryRate}) ${st1.reason}; using active fallback.`;
+        const baseNote = rule["#2 Key Condition / Notes"] || rule["#1 Key Condition / Notes"] || "";
+        const backupStr = pick2.others.length ? `${pick2.others.join(" / ")}${secondaryRate ? ` (${secondaryRate})` : ""}` : "";
         return {
-          bestCard: primaryCard,
-          rate: primaryRate,
-          backup: rule["#2 Best Card"] ? `${rule["#2 Best Card"]} (${rule["#2 Earn Rate"] || ""})` : "",
-          notes: rule["#1 Key Condition / Notes"] || "",
+          bestCard: pick2.chosen,
+          rate: secondaryRate,
+          backup: backupStr,
+          notes: baseNote ? `${prefix} ${baseNote}` : prefix,
           watchOut: rule["Watch-Out"] || ""
         };
       }
-      const prefix = st.state === "upcoming"
-        ? `Using active card now — ${primaryCard} (${primaryRate}) ${st.reason}.`
-        : `${primaryCard} promo (${primaryRate}) ${st.reason}; using active fallback.`;
-      const baseNote = rule["#2 Key Condition / Notes"] || rule["#1 Key Condition / Notes"] || "";
+
+      // Tie-breaker: when #1 and #2 are both active and earn the exact same numeric rate, prefer lower Preference #
+      const r1 = parseRatePct(primaryRate);
+      const r2 = parseRatePct(secondaryRate);
+      if (st1.active && st2.active && secondaryCardRaw && r1 !== null && r2 !== null && r1 === r2 && pick2.pref < pick1.pref) {
+        const tieNote = `Tie-breaker: preferred card (Pref #${pick2.pref}) at ${secondaryRate}.`;
+        const baseNote = rule["#2 Key Condition / Notes"] || rule["#1 Key Condition / Notes"] || "";
+        return {
+          bestCard: pick2.chosen,
+          rate: secondaryRate,
+          backup: `${pick1.chosen} (${primaryRate})`,
+          notes: baseNote ? `${tieNote} ${baseNote}` : tieNote,
+          watchOut: rule["Watch-Out"] || ""
+        };
+      }
+
+      const backupDisplay = secondaryCardRaw
+        ? `${pick2.chosen}${pick2.others.length ? " / " + pick2.others.join(" / ") : ""}${secondaryRate ? ` (${secondaryRate})` : ""}`
+        : (pick1.others.length ? `${pick1.others.join(" / ")} (${primaryRate})` : "");
       return {
-        bestCard: rule["#2 Best Card"],
-        rate: rule["#2 Earn Rate"] || "",
-        backup: "",
-        notes: baseNote ? `${prefix} ${baseNote}` : prefix,
+        bestCard: pick1.chosen,
+        rate: primaryRate,
+        backup: backupDisplay,
+        notes: rule["#1 Key Condition / Notes"] || "",
         watchOut: rule["Watch-Out"] || ""
       };
     }
@@ -776,16 +854,21 @@
         }
       }
 
-      // 2. Check words directly against Category_Rules and card bonus text
-      const tokens = qNorm.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
+      // 2. Check meaningful whole words against Category_Rules names only (avoid generic stopwords like "service")
+      const tokens = qNorm
+        .split(/[^a-z0-9]+/)
+        .filter(t => t.length >= 4 && !GENERIC_CATEGORY_STOPWORDS.has(t));
       for (const rule of DB.categoryRules) {
-        const catLower = normalizeMatchText(rule["Category"]);
-        const notesLower = normalizeMatchText(rule["#1 Key Condition / Notes"]);
-        if (tokens.some(t => catLower.includes(t) || notesLower.includes(t))) {
+        const catWords = new Set(
+          normalizeMatchText(rule["Category"])
+            .split(/[^a-z0-9]+/)
+            .filter(w => w.length >= 4 && !GENERIC_CATEGORY_STOPWORDS.has(w))
+        );
+        if (tokens.some(t => catWords.has(t))) {
           return {
             rule,
             categoryLabel: rule["Category"],
-            reason: `Matched category/rule keywords for "${queryLower}"`
+            reason: `Matched category keywords for "${queryLower}"`
           };
         }
       }
@@ -1157,18 +1240,127 @@
     }
 
     function renderResult(item) {
+      const rawQuery = (document.getElementById("queryInput")?.value || "").trim();
+      lastLookupContext = {
+        query: rawQuery,
+        source: item.source || "",
+        category: item.inferredCategory || "",
+        bestCard: item.bestCard || "",
+        rate: item.rate || ""
+      };
       const categoryBadge = item.inferredCategory
-        ? `<div class="inferred-pill ${item.isFallback ? "fallback" : ""}">Category: ${item.inferredCategory}</div>`
+        ? `<div class="inferred-pill ${item.isFallback ? "fallback" : ""}">Category: ${escapeHtml(item.inferredCategory)}</div>`
         : "";
       document.getElementById("resultBox").innerHTML = `
-        <div class="tag">Best Card • ${item.source}</div>
+        <div class="tag">Best Card • ${escapeHtml(item.source)}</div>
         ${categoryBadge}
-        <div class="card-title">${item.bestCard}</div>
-        <div class="earn-line">${item.rate || ""}${item.holder ? " • " + item.holder : ""}</div>
-        ${item.backup ? `<div class="row"><strong>Runner-up:</strong> ${item.backup}</div>` : ""}
-        ${item.notes ? `<div class="row">${item.notes}</div>` : ""}
-        ${item.watchOut ? `<div class="warn"><strong>Watch-out:</strong> ${item.watchOut}</div>` : ""}
+        <div class="card-title">${escapeHtml(item.bestCard)}</div>
+        <div class="earn-line">${escapeHtml(item.rate || "")}${item.holder ? " • " + escapeHtml(item.holder) : ""}</div>
+        ${item.backup ? `<div class="row"><strong>Runner-up:</strong> ${escapeHtml(item.backup)}</div>` : ""}
+        ${item.notes ? `<div class="row">${escapeHtml(item.notes)}</div>` : ""}
+        ${item.watchOut ? `<div class="warn"><strong>Watch-out:</strong> ${escapeHtml(item.watchOut)}</div>` : ""}
+        <div class="action-row">
+          <button class="btn-action" onclick="openFixMeForm()">🔧 Fix Me</button>
+        </div>
+        <div id="fixMePanel"></div>
       `;
+    }
+
+    function openFixMeForm() {
+      const panel = document.getElementById("fixMePanel");
+      if (!panel || !lastLookupContext) return;
+      const ctx = lastLookupContext;
+      panel.innerHTML = `
+        <div class="fixme-panel">
+          <div class="tag">Fix Me • Send Feedback</div>
+          <div class="muted-note">Reporting issue for <strong>${escapeHtml(ctx.query || "this lookup")}</strong> (shown: ${escapeHtml(ctx.bestCard)})</div>
+          <div class="pills" style="margin:8px 0 4px;">
+            <button class="pill" onclick="setFixMeHint('Wrong category — this is a ')">Wrong category</button>
+            <button class="pill" onclick="setFixMeHint('Use ')">Different card</button>
+            <button class="pill" onclick="setFixMeHint('Promo is not active right now')">Promo inactive</button>
+            <button class="pill" onclick="setFixMeHint('Matching bug: ')">Matching bug</button>
+          </div>
+          <input id="fixMeInput" type="text" placeholder="Why is this wrong? (e.g., 'Not streaming' or 'Is a restaurant')" onkeydown="if(event.key==='Enter') submitFixMeFeedback()" />
+          <div class="action-row">
+            <button class="btn-action primary" onclick="submitFixMeFeedback()">☁️ Send Feedback</button>
+            <button class="btn-action" onclick="cancelFixMeForm()">Cancel</button>
+          </div>
+        </div>
+      `;
+      document.getElementById("fixMeInput")?.focus();
+    }
+
+    function setFixMeHint(text) {
+      const input = document.getElementById("fixMeInput");
+      if (!input) return;
+      input.value = text;
+      input.focus();
+    }
+
+    function cancelFixMeForm() {
+      const panel = document.getElementById("fixMePanel");
+      if (panel) panel.innerHTML = "";
+    }
+
+    async function submitFixMeFeedback() {
+      const input = document.getElementById("fixMeInput");
+      const panel = document.getElementById("fixMePanel");
+      const feedback = (input?.value || "").trim();
+      if (!feedback || !lastLookupContext || !panel) return;
+
+      const ctx = lastLookupContext;
+      // Check if the user gave a direct merchant override (e.g. "is a restaurant" or "Use OnePay")
+      let candidateRule = parseExceptionRule(feedback);
+      if (!candidateRule && ctx.query) {
+        if (/^(?:is|codes\s+as|should\s+be|should\s+use)\b/i.test(feedback)) {
+          candidateRule = parseExceptionRule(`${ctx.query} ${feedback}`);
+        } else if (/^(?:always\s+)?use\s+/i.test(feedback) && !/\b(?:at|for|on)\b/i.test(feedback)) {
+          candidateRule = parseExceptionRule(`${feedback} at ${ctx.query}`);
+        }
+      }
+      if (candidateRule && candidateRule.resolved && candidateRule.bestCard) {
+        saveLocalOverride({
+          "Merchant Name": candidateRule.merchantName,
+          "Keywords / Aliases": candidateRule.keywords,
+          "Best Card": candidateRule.bestCard,
+          "Effective Rate": candidateRule.rate,
+          "Backup Card": candidateRule.backupCard,
+          "MCC / Category Note": candidateRule.note
+        });
+      }
+
+      const requestLine = `[FIX ME] ${ctx.query || "(lookup)"}: ${feedback}`;
+      const detailsPayload = JSON.stringify({
+        type: "fix_me",
+        query: ctx.query,
+        shownCard: ctx.bestCard,
+        shownRate: ctx.rate,
+        shownSource: ctx.source,
+        shownCategory: ctx.category,
+        feedback,
+        suggestedOverride: candidateRule && candidateRule.resolved ? {
+          merchantName: candidateRule.merchantName,
+          keywords: candidateRule.keywords,
+          bestCard: candidateRule.bestCard,
+          rate: candidateRule.rate,
+          backupCard: candidateRule.backupCard,
+          note: candidateRule.note
+        } : null
+      });
+
+      panel.innerHTML = `<div class="fixme-panel"><div class="row">Sending feedback to your Google Sheet...</div></div>`;
+      try {
+        const params = new URLSearchParams();
+        params.set(RULE_FORM_CONFIG.requestField, requestLine);
+        params.set(RULE_FORM_CONFIG.detailsField, detailsPayload);
+        await fetch(RULE_FORM_CONFIG.url, { method: "POST", mode: "no-cors", body: params });
+        const localNote = candidateRule && candidateRule.resolved
+          ? ` Also saved "${candidateRule.merchantName}" → ${candidateRule.bestCard} locally on this device.`
+          : " Queued for Merchant_Overrides or matching-logic review.";
+        panel.innerHTML = `<div class="fixme-panel"><div class="tag">Feedback Sent ✓</div><div class="row">${escapeHtml(feedback)}${escapeHtml(localNote)}</div></div>`;
+      } catch (err) {
+        panel.innerHTML = `<div class="fixme-panel"><div class="tag">Could Not Send</div><div class="row">${escapeHtml(err?.message || "Network error")} — try again when online.</div></div>`;
+      }
     }
 
     function setWalletFilter(filter, btnEl) {
@@ -1219,6 +1411,7 @@
             <div class="wallet-title">${c["Card Name"]}</div>
             <div class="badge-row">
               ${c["Cardholder"] ? `<span class="badge holder">${c["Cardholder"]}</span>` : ""}
+              ${c["Preference"] ? `<span class="badge holder">Pref #${c["Preference"]}</span>` : ""}
               <span class="badge">${c["Network"] || ""}</span>
               <span class="badge">AF: ${afDisplay}</span>
               <span class="badge">FTF: ${c["Foreign Transaction Fee"] || "N/A"}</span>

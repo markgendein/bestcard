@@ -141,6 +141,44 @@ class TestAuditTransactions(unittest.TestCase):
         self.assertFalse(audit.is_deal_active("3% through Jan 31, 2027", datetime.date(2027, 2, 1)))
         self.assertTrue(audit.is_deal_active("7% (Q4 2026 stacked) / 3% ongoing", datetime.date(2027, 2, 1)))
 
+    def test_us_postal_service_not_streaming_and_zero_diff_is_never_wrong_card(self):
+        # US Postal Service must fall back to Catch-All, NOT Streaming Services
+        usps = audit.recommend_for_merchant(
+            self.db, self.clues, "US Postal Service", "USPS PO 056892", as_of=datetime.date(2026, 12, 7)
+        )
+        self.assertEqual(usps["source"], "Catch-All Default")
+        self.assertEqual(usps["bestCard"], "OnePay CashRewards Card")
+
+        # Preference tie-breaker: Fidelity (Pref #1) beats Citi Double Cash (Pref #2) on Feb 2027 2% fallback
+        usps_feb = audit.recommend_for_merchant(
+            self.db, self.clues, "US Postal Service", "USPS PO 056892", as_of=datetime.date(2027, 2, 5)
+        )
+        self.assertEqual(usps_feb["bestCard"], "Fidelity Rewards Visa Signature")
+
+        # $0.00 cash back difference (OnePay 3% vs Chase Sapphire Preferred 3x on Netflix) -> OK (Tie), NOT Wrong Card
+        payload = {
+            "accounts": [
+                {
+                    "id": "acc-onepay",
+                    "name": "OnePay CashRewards Card",
+                    "org": {"name": "Synchrony", "domain": "onepay.com"},
+                    "transactions": [
+                        {
+                            "id": "t-netflix",
+                            "posted": self._ts(2026, 12, 7),
+                            "amount": "-15.49",
+                            "payee": "Netflix",
+                            "description": "NETFLIX.COM",
+                        }
+                    ],
+                }
+            ]
+        }
+        findings = audit.audit_accounts(payload, self.db, self.clues, audited_at="2026-12-13 09:00")
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["Status"], "OK (Tie)")
+        self.assertEqual(findings[0]["Missed Cash Back"], "$0.00")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
