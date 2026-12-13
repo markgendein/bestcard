@@ -33,9 +33,11 @@ Build a fast, low-friction household credit card rewards lookup and transaction-
    - Corrected **Costco OK** to **Visa only** (U.S. Costco warehouses and gas pumps accept Visa only in-store; Mastercard works on `Costco.com` only, and Citi Custom Cash excludes wholesale clubs).
    - Linked `manifest.webmanifest` and PNG icons (`icon-180.png`, `icon-192.png`, `icon-512.png`) for standalone app installation on Windows, Android, and iPhone.
 
-6. **Merchant-to-Category Inference & Visible Category Badges**
+6. **Merchant-to-Category Inference, Punctuation Normalization & Active-Deal Date Guards**
    - When a query (such as *"Ralphs"*) is not explicitly in `Merchant_Overrides` or directly matched in `Category_Rules`, the lookup engine infers the merchant's spend category before falling back to the general catch-all card.
    - Displays the resolved/inferred category clearly on the result card. Expanded clues to cover groceries, gas, dining (including delis/bagels/fast-casual), drugstores, Amazon, Walmart, online retail, streaming, travel, vacation rentals, utilities, entertainment, home improvement, and department stores.
+   - Added `normalizeMatchText` (both in `index.html` and `scripts/audit_transactions.py`) to strip smart/curly apostrophes (`’` typed by iPhone keyboards), straight apostrophes, quotes, and diacritics so `"Kohl’s"`, `"Kohl's"`, and `"Kohls"` (plus `"Macy’s"`, `"Trader Joe’s"`, `"Sam’s Club"`, etc.) all match identically.
+   - Added automatic deal date-window guards (`getDealStatus` / `resolveActiveRuleCard` in `index.html` and `is_deal_active` in `scripts/audit_transactions.py`) so future quarterly deals (e.g., `Q1 2027`) or expired promos (e.g., `through Jan 31, 2027`) are never recommended outside their active window and automatically fall back to the active `#2` card.
 
 7. **Q4 2026 / Q1 2027 Rewards Audit & Upcoming Calendar Dates**
    - Audited and updated all Google Sheet tabs (and synced `FALLBACK_DB` in `index.html`):

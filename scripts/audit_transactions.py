@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import calendar
 import csv
 import datetime
 import io
@@ -20,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import urllib.parse
 import urllib.request
 from typing import Any
@@ -299,6 +301,75 @@ def map_account_to_card(account: dict[str, Any], custom_map: dict[str, str]) -> 
     return name or acc_id
 
 
+DEAL_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
+    "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+
+
+def normalize_match_text(text: str) -> str:
+    """Normalize curly apostrophes, diacritics, and spacing for reliable merchant matching."""
+    decomposed = unicodedata.normalize("NFKD", str(text or ""))
+    no_marks = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    no_quotes = re.sub(r"['’‘`´\"“”]", "", no_marks)
+    no_dashes = re.sub(r"[–—]", "-", no_quotes)
+    return re.sub(r"\s+", " ", no_dashes).lower().strip()
+
+
+def is_deal_active(rate_text: str, as_of: datetime.date | None = None) -> bool:
+    """Return False if a rate/card string is strictly tied to a future or expired promo window."""
+    s = (rate_text or "").strip()
+    if not s or re.search(r"\b(ongoing|year-round)\b", s, re.I):
+        return True
+    today = as_of or datetime.date.today()
+
+    q_match = re.search(r"\bQ([1-4])\s+(20\d{2})\b", s, re.I)
+    if q_match:
+        q = int(q_match.group(1))
+        yr = int(q_match.group(2))
+        start_month = (q - 1) * 3 + 1
+        end_month = start_month + 2
+        start = datetime.date(yr, start_month, 1)
+        end = datetime.date(yr, end_month, calendar.monthrange(yr, end_month)[1])
+        return start <= today <= end
+
+    thru_match = re.search(r"\bthrough\s+([A-Za-z]+)\s+(\d{1,2})(?:,?\s*(20\d{2}))?", s, re.I)
+    if thru_match:
+        m_idx = DEAL_MONTHS.get(thru_match.group(1).lower())
+        if m_idx:
+            day = int(thru_match.group(2))
+            yr = int(thru_match.group(3)) if thru_match.group(3) else today.year
+            end = datetime.date(yr, m_idx, day)
+            return today <= end
+    return True
+
+
+def _resolve_rule_for_date(rule: dict[str, str], source: str, cat_label: str, as_of: datetime.date | None) -> dict[str, str]:
+    primary_card = rule.get("#1 Best Card", "")
+    primary_rate = rule.get("#1 Earn Rate", "")
+    if is_deal_active(f"{primary_card} {primary_rate}", as_of) or not rule.get("#2 Best Card"):
+        return {
+            "source": source,
+            "category": cat_label,
+            "bestCard": primary_card,
+            "rate": primary_rate,
+            "backupCard": rule.get("#2 Best Card", ""),
+            "backupRate": rule.get("#2 Earn Rate", ""),
+            "notes": rule.get("#1 Key Condition / Notes", ""),
+        }
+    return {
+        "source": source,
+        "category": cat_label,
+        "bestCard": rule.get("#2 Best Card", ""),
+        "rate": rule.get("#2 Earn Rate", ""),
+        "backupCard": "",
+        "backupRate": "",
+        "notes": f"Skipped inactive promo ({primary_card} {primary_rate}). {rule.get('#2 Key Condition / Notes', '')}".strip(),
+    }
+
+
 def clean_merchant_text(payee: str, description: str) -> str:
     """Build a readable merchant label from payee + statement description."""
     p = (payee or "").strip()
@@ -327,38 +398,44 @@ def find_category_rule(db: dict, needle: str) -> dict[str, str] | None:
 
 
 def infer_category(db: dict, clues: list[dict], query_lower: str) -> tuple[dict[str, str], str] | None:
+    q_norm = normalize_match_text(query_lower)
     for clue in clues:
         for kw in clue.get("keywords", []):
-            escaped = re.escape(kw)
-            if len(kw) <= 3:
-                hit = bool(re.search(rf"(^|\b|\s){escaped}(\b|\s|$)", query_lower, re.I))
+            kw_norm = normalize_match_text(kw)
+            escaped = re.escape(kw_norm)
+            if len(kw_norm) <= 3:
+                hit = bool(re.search(rf"(^|\b|\s){escaped}(\b|\s|$)", q_norm, re.I))
             else:
-                hit = kw.lower() in query_lower
+                hit = kw_norm in q_norm
             if hit:
                 rule = find_category_rule(db, clue["categoryMatch"])
                 if rule:
                     return rule, rule.get("Category") or clue.get("label", "")
 
     # Statement POS prefix fallback: Toast (TST*) is overwhelmingly dining/restaurants
-    if re.search(r"(^|\b)tst\*", query_lower):
+    if re.search(r"(^|\b)tst\*", q_norm):
         rule = find_category_rule(db, "dining")
         if rule:
             return rule, rule.get("Category", "Dining / Restaurants")
 
     # Token fallback against category names only (avoid noisy notes matches on bank strings)
-    tokens = [t for t in re.split(r"[^a-z0-9]+", query_lower) if len(t) >= 4]
+    tokens = [t for t in re.split(r"[^a-z0-9]+", q_norm) if len(t) >= 4]
     for rule in db.get("categoryRules", []):
-        cat_lower = (rule.get("Category") or "").lower()
+        cat_lower = normalize_match_text(rule.get("Category", ""))
         if any(t in cat_lower for t in tokens):
             return rule, rule.get("Category", "")
     return None
 
 
 def recommend_for_merchant(
-    db: dict, clues: list[dict], payee: str, description: str
+    db: dict,
+    clues: list[dict],
+    payee: str,
+    description: str,
+    as_of: datetime.date | None = None,
 ) -> dict[str, str]:
     """Mirror index.html lookup order: Override -> Category Rule -> Inference -> Catch-All."""
-    query = f"{payee or ''} {description or ''}".strip().lower()
+    query = normalize_match_text(f"{payee or ''} {description or ''}")
 
     # 1. Explicit Merchant Overrides (longest merchant name first)
     sorted_overrides = sorted(
@@ -367,9 +444,9 @@ def recommend_for_merchant(
         reverse=True,
     )
     for m in sorted_overrides:
-        name = (m.get("Merchant Name") or "").lower().strip()
+        name = normalize_match_text(m.get("Merchant Name", ""))
         aliases = [
-            s.strip().lower()
+            normalize_match_text(s)
             for s in (m.get("Keywords / Aliases") or "").split(",")
             if s.strip()
         ]
@@ -380,19 +457,34 @@ def recommend_for_merchant(
             else:
                 matched = term in query
             if matched:
+                best_card = m.get("Best Card", "")
+                rate = m.get("Effective Rate", "")
+                backup = m.get("Backup Card", "")
+                if not is_deal_active(f"{best_card} {rate}", as_of) and backup:
+                    clean_backup = re.sub(r"\s*\([^)]*\)\s*$", "", backup).strip()
+                    rate_m = re.search(r"\(([^)]+)\)", backup)
+                    return {
+                        "source": "Merchant Override",
+                        "category": m.get("Merchant Name", ""),
+                        "bestCard": clean_backup or backup,
+                        "rate": rate_m.group(1) if rate_m else "",
+                        "backupCard": "",
+                        "backupRate": "",
+                        "notes": m.get("MCC / Category Note", ""),
+                    }
                 return {
                     "source": "Merchant Override",
                     "category": m.get("Merchant Name", ""),
-                    "bestCard": m.get("Best Card", ""),
-                    "rate": m.get("Effective Rate", ""),
-                    "backupCard": m.get("Backup Card", ""),
+                    "bestCard": best_card,
+                    "rate": rate,
+                    "backupCard": backup,
                     "backupRate": "",
                     "notes": m.get("MCC / Category Note", ""),
                 }
 
     # 2. Direct Category_Rules match
     for r in db.get("categoryRules", []):
-        cat = (r.get("Category") or "").lower()
+        cat = normalize_match_text(r.get("Category", ""))
         words = [
             w.strip()
             for w in re.split(r"[/(),&]+", cat)
@@ -401,29 +493,13 @@ def recommend_for_merchant(
         if (cat and cat in query) or any(
             re.search(rf"(^|\b){re.escape(w)}(\b|$)", query) for w in words
         ):
-            return {
-                "source": "Category Rule",
-                "category": r.get("Category", ""),
-                "bestCard": r.get("#1 Best Card", ""),
-                "rate": r.get("#1 Earn Rate", ""),
-                "backupCard": r.get("#2 Best Card", ""),
-                "backupRate": r.get("#2 Earn Rate", ""),
-                "notes": r.get("#1 Key Condition / Notes", ""),
-            }
+            return _resolve_rule_for_date(r, "Category Rule", r.get("Category", ""), as_of)
 
     # 3. Merchant-to-Category inference
     inferred = infer_category(db, clues, query)
     if inferred:
         r, cat_label = inferred
-        return {
-            "source": "Inferred Category",
-            "category": cat_label,
-            "bestCard": r.get("#1 Best Card", ""),
-            "rate": r.get("#1 Earn Rate", ""),
-            "backupCard": r.get("#2 Best Card", ""),
-            "backupRate": r.get("#2 Earn Rate", ""),
-            "notes": r.get("#1 Key Condition / Notes", ""),
-        }
+        return _resolve_rule_for_date(r, "Inferred Category", cat_label, as_of)
 
     # 4. Catch-All fallback
     catch_all = (
@@ -437,15 +513,16 @@ def recommend_for_merchant(
         )
         or {}
     )
-    return {
-        "source": "Catch-All Default",
-        "category": "Uncategorized / General Spend",
-        "bestCard": catch_all.get("#1 Best Card", "OnePay CashRewards Card"),
-        "rate": catch_all.get("#1 Earn Rate", "3% through Jan 31, 2027"),
-        "backupCard": catch_all.get("#2 Best Card", "Citi Double Cash"),
-        "backupRate": catch_all.get("#2 Earn Rate", "2%"),
-        "notes": "No specific bonus category matched; catch-all card applies.",
-    }
+    resolved_catch = _resolve_rule_for_date(
+        catch_all, "Catch-All Default", "Uncategorized / General Spend", as_of
+    )
+    if not resolved_catch["bestCard"]:
+        resolved_catch["bestCard"] = "OnePay CashRewards Card"
+        resolved_catch["rate"] = "3% through Jan 31, 2027"
+        resolved_catch["backupCard"] = "Citi Double Cash"
+        resolved_catch["backupRate"] = "2%"
+    resolved_catch["notes"] = "No specific bonus category matched; catch-all card applies."
+    return resolved_catch
 
 
 def parse_rate_pct(rate_text: str) -> float | None:
@@ -642,7 +719,7 @@ def audit_accounts(
             ts = t.get("transacted_at") or t.get("posted") or 0
             tx_date = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date()
             merchant = clean_merchant_text(payee, desc)
-            rec = recommend_for_merchant(db, clues, payee, desc)
+            rec = recommend_for_merchant(db, clues, payee, desc, as_of=tx_date)
 
             offer_hit = offer_matches.get(str(t.get("id") or ""))
             best_pct = parse_rate_pct(rec["rate"])

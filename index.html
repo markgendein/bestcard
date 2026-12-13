@@ -391,7 +391,7 @@
         { "Category": "Utilities (Electric, Water, Gas, Internet, Phone)", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q4 2026, through Dec 31)", "#1 Key Condition / Notes": "5% on utilities, internet, cable, and phone bills paid online/by phone (up to $1,500/qtr, must activate).", "#2 Best Card": "OnePay CashRewards Card", "#2 Earn Rate": "3% through Jan 31, 2027 (then 2% Citi Double Cash)", "Watch-Out": "In-store carrier payments generally don't qualify; ends Dec 31, 2026." },
         { "Category": "Entertainment & Live Events", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q4 2026, through Dec 31)", "#1 Key Condition / Notes": "Discover It 5% Entertainment in Q4 2026 (movies, concerts, theme parks, through Dec 31); Citi Custom Cash 5% Live Entertainment year-round if top monthly category.", "#2 Best Card": "Citi Custom Cash", "#2 Earn Rate": "5% (Live Entertainment, up to $500/mo)", "Watch-Out": "Discover Q4 Entertainment ends Dec 31, 2026 and excludes digital streaming." },
         { "Category": "Home Improvement / Hardware", "#1 Best Card": "BofA Custom Cash", "#1 Earn Rate": "3% (or 6% yr1 if Home Imprv chosen)", "#1 Key Condition / Notes": "Select Home Improvement as BofA 3% category (up to $2,500/qtr); Discover It earns 5% in Q1 2027.", "#2 Best Card": "Citi Custom Cash / Discover It (Q1 2027)", "#2 Earn Rate": "5% (if top monthly category / Q1 2027)", "Watch-Out": "Discover 5% starts Jan 1, 2027 and requires activation." },
-        { "Category": "Department Stores", "#1 Best Card": "Discover It", "#1 Earn Rate": "5% (Q1 2027: Jan 1 - Mar 31)", "#1 Key Condition / Notes": "5% at eligible department stores in Q1 2027 (activation open); until Jan 1 use OnePay 3%.", "#2 Best Card": "OnePay CashRewards Card", "#2 Earn Rate": "3% through Jan 31, 2027 (then 2% Citi Double Cash)", "Watch-Out": "Walmart and Target are excluded from Discover's Department Stores category." },
+        { "Category": "Department Stores", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027 (then Citi Double Cash 2%). Starting Jan 1, 2027, switch to Discover It (5% Department Stores in Q1 2027: Jan 1 - Mar 31, activation open).", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "Discover It 5% Department Stores starts Jan 1, 2027 (not active yet in Dec 2026); excludes Walmart and Target." },
         { "Category": "Walmart", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "5% with Walmart+ / 3% without", "#1 Key Condition / Notes": "5% requires linked Walmart+ membership; otherwise 3% at Walmart.", "#2 Best Card": "Chase Freedom Flex", "#2 Earn Rate": "Use applicable current rate", "Watch-Out": "Excludes Sam's Club and certain third-party/affiliate purchases." },
         { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter (switch to Citi Double Cash Feb 1, 2027).", "#2 Best Card": "Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
       ],
@@ -448,12 +448,123 @@
     }
 
     function cleanSpokenPhrase(text) {
-      return text
+      return String(text || "")
+        .replace(/[’‘]/g, "'")
         .replace(/[?.!,]+$/g, "")
         .replace(/^(which|what)\s+card\s+(should\s+i|do\s+i|to)\s+use\s+(at|for|on)\s+/i, "")
         .replace(/^(i'm|i am|we're|we are)\s+(shopping\s+)?(at|in)\s+/i, "")
         .replace(/^(shopping\s+at|paying\s+at|buying\s+at)\s+/i, "")
         .trim();
+    }
+
+    function normalizeMatchText(text) {
+      return String(text || "")
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/['’‘`´"“”]/g, "")
+        .replace(/[–—]/g, "-")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    const DEAL_MONTHS = {
+      jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2,
+      apr: 3, april: 3, may: 4, jun: 5, june: 5,
+      jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8,
+      oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11
+    };
+
+    function getDealStatus(text, now = new Date()) {
+      const s = String(text || "").trim();
+      if (!s) return { active: true, state: "active", reason: "" };
+      if (/\b(ongoing|year-round)\b/i.test(s)) {
+        return { active: true, state: "active", reason: "" };
+      }
+
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+      const qMatch = s.match(/\bQ([1-4])\s+(20\d{2})\b/i);
+      if (qMatch) {
+        const q = Number(qMatch[1]);
+        const yr = Number(qMatch[2]);
+        const startMonth = (q - 1) * 3;
+        const start = new Date(yr, startMonth, 1);
+        const end = new Date(yr, startMonth + 3, 0);
+        if (today < start) {
+          return { active: false, state: "upcoming", reason: `starts Q${q} ${yr}` };
+        }
+        if (today > end) {
+          return { active: false, state: "expired", reason: `ended after Q${q} ${yr}` };
+        }
+        return { active: true, state: "active", reason: "" };
+      }
+
+      const thruMatch = s.match(/\bthrough\s+([A-Za-z]+)\s+(\d{1,2})(?:,?\s*(20\d{2}))?/i);
+      if (thruMatch) {
+        const mIdx = DEAL_MONTHS[thruMatch[1].toLowerCase()];
+        if (mIdx !== undefined) {
+          const day = Number(thruMatch[2]);
+          const yr = thruMatch[3] ? Number(thruMatch[3]) : now.getFullYear();
+          const end = new Date(yr, mIdx, day);
+          if (today > end) {
+            return { active: false, state: "expired", reason: `ended ${thruMatch[1]} ${day}, ${yr}` };
+          }
+        }
+      }
+      return { active: true, state: "active", reason: "" };
+    }
+
+    function resolveActiveRuleCard(rule, now = new Date()) {
+      const primaryCard = rule["#1 Best Card"] || "";
+      const primaryRate = rule["#1 Earn Rate"] || "";
+      const st = getDealStatus(`${primaryCard} ${primaryRate}`, now);
+      if (st.active || !rule["#2 Best Card"]) {
+        return {
+          bestCard: primaryCard,
+          rate: primaryRate,
+          backup: rule["#2 Best Card"] ? `${rule["#2 Best Card"]} (${rule["#2 Earn Rate"] || ""})` : "",
+          notes: rule["#1 Key Condition / Notes"] || "",
+          watchOut: rule["Watch-Out"] || ""
+        };
+      }
+      const prefix = st.state === "upcoming"
+        ? `Using active card now — ${primaryCard} (${primaryRate}) ${st.reason}.`
+        : `${primaryCard} promo (${primaryRate}) ${st.reason}; using active fallback.`;
+      const baseNote = rule["#2 Key Condition / Notes"] || rule["#1 Key Condition / Notes"] || "";
+      return {
+        bestCard: rule["#2 Best Card"],
+        rate: rule["#2 Earn Rate"] || "",
+        backup: "",
+        notes: baseNote ? `${prefix} ${baseNote}` : prefix,
+        watchOut: rule["Watch-Out"] || ""
+      };
+    }
+
+    function resolveActiveOverrideCard(overrideRow, now = new Date()) {
+      const primaryCard = overrideRow["Best Card"] || "";
+      const primaryRate = overrideRow["Effective Rate"] || "";
+      const st = getDealStatus(`${primaryCard} ${primaryRate}`, now);
+      if (st.active || !overrideRow["Backup Card"]) {
+        return {
+          bestCard: primaryCard,
+          rate: primaryRate,
+          backup: overrideRow["Backup Card"] || "",
+          notes: overrideRow["MCC / Category Note"] || ""
+        };
+      }
+      const backupRaw = overrideRow["Backup Card"];
+      const backupCardClean = backupRaw.replace(/\s*\([^)]*\)\s*$/, "").trim();
+      const backupRateMatch = backupRaw.match(/\(([^)]+)\)/);
+      const prefix = st.state === "upcoming"
+        ? `Using active card now — ${primaryCard} (${primaryRate}) ${st.reason}.`
+        : `${primaryCard} promo (${primaryRate}) ${st.reason}; using active backup.`;
+      return {
+        bestCard: backupCardClean || backupRaw,
+        rate: backupRateMatch ? backupRateMatch[1] : "",
+        backup: "",
+        notes: overrideRow["MCC / Category Note"] ? `${prefix} ${overrideRow["MCC / Category Note"]}` : prefix
+      };
     }
 
     function setVoiceUi(active, message) {
@@ -624,27 +735,34 @@
 
     function findCardholder(cardName) {
       if (!cardName) return "";
-      const target = cardName.toLowerCase().trim();
-      const match = DB.cards.find(c => (c["Card Name"] || "").toLowerCase().trim() === target);
-      return match ? match["Cardholder"] : "";
+      const target = normalizeMatchText(cardName);
+      const exact = DB.cards.find(c => normalizeMatchText(c["Card Name"]) === target);
+      if (exact) return exact["Cardholder"];
+      const prefix = DB.cards.find(c => {
+        const n = normalizeMatchText(c["Card Name"]);
+        return n && (target.startsWith(n) || n.startsWith(target));
+      });
+      return prefix ? prefix["Cardholder"] : "";
     }
 
     function findCategoryRule(needle) {
-      const target = String(needle || "").toLowerCase().trim();
+      const target = normalizeMatchText(needle);
       if (!target) return null;
-      return DB.categoryRules.find(r => (r["Category"] || "").toLowerCase().includes(target)) || null;
+      return DB.categoryRules.find(r => normalizeMatchText(r["Category"]).includes(target)) || null;
     }
 
     function inferCategoryFromQuery(queryLower) {
+      const qNorm = normalizeMatchText(queryLower);
       // 1. Check known merchant & keyword clues
       for (const clue of MERCHANT_CATEGORY_CLUES) {
         const hit = clue.keywords.some(kw => {
-          const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const kwNorm = normalizeMatchText(kw);
+          const escaped = kwNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
           // Word boundary match for short tokens like "ev", "gas", "76"
-          if (kw.length <= 3) {
-            return new RegExp(`(^|\\b|\\s)${escaped}(\\b|\\s|$)`, "i").test(queryLower);
+          if (kwNorm.length <= 3) {
+            return new RegExp(`(^|\\b|\\s)${escaped}(\\b|\\s|$)`, "i").test(qNorm);
           }
-          return queryLower.includes(kw);
+          return qNorm.includes(kwNorm);
         });
         if (hit) {
           const rule = findCategoryRule(clue.categoryMatch);
@@ -659,10 +777,10 @@
       }
 
       // 2. Check words directly against Category_Rules and card bonus text
-      const tokens = queryLower.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
+      const tokens = qNorm.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
       for (const rule of DB.categoryRules) {
-        const catLower = (rule["Category"] || "").toLowerCase();
-        const notesLower = (rule["#1 Key Condition / Notes"] || "").toLowerCase();
+        const catLower = normalizeMatchText(rule["Category"]);
+        const notesLower = normalizeMatchText(rule["#1 Key Condition / Notes"]);
         if (tokens.some(t => catLower.includes(t) || notesLower.includes(t))) {
           return {
             rule,
@@ -796,16 +914,16 @@
 
       const matchedCat = resolveRuleByCategoryPhrase(targetPhrase);
       if (matchedCat && matchedCat.rule) {
-        const r = matchedCat.rule;
+        const active = resolveActiveRuleCard(matchedCat.rule);
         return {
           rawText: rawInput.trim(),
           merchantName,
-          keywords: merchantName.toLowerCase(),
+          keywords: normalizeMatchText(merchantName),
           categoryLabel: matchedCat.categoryLabel,
-          bestCard: r["#1 Best Card"],
-          rate: r["#1 Earn Rate"],
-          backupCard: r["#2 Best Card"] || "",
-          note: `Taught as ${matchedCat.categoryLabel} ("${rawInput.trim()}"). ${r["#1 Key Condition / Notes"] || ""}`.trim(),
+          bestCard: active.bestCard,
+          rate: active.rate,
+          backupCard: active.backup || "",
+          note: `Taught as ${matchedCat.categoryLabel} ("${rawInput.trim()}"). ${active.notes || ""}`.trim(),
           resolved: true
         };
       }
@@ -945,25 +1063,28 @@
         return;
       }
 
-      const q = cleanSpokenPhrase(raw).toLowerCase();
+      const qRaw = cleanSpokenPhrase(raw);
+      const q = normalizeMatchText(qRaw);
+      const now = new Date();
 
       // 1. Explicit Merchant Overrides (local taught rules + live Google Sheet overrides)
       const sortedOverrides = [...getEffectiveMerchantOverrides()].sort((a, b) =>
         (b["Merchant Name"] || "").length - (a["Merchant Name"] || "").length
       );
       for (const m of sortedOverrides) {
-        const name = (m["Merchant Name"] || "").toLowerCase();
-        const aliases = (m["Keywords / Aliases"] || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+        const name = normalizeMatchText(m["Merchant Name"]);
+        const aliases = (m["Keywords / Aliases"] || "").split(",").map(s => normalizeMatchText(s)).filter(Boolean);
         if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || (q.length >= 4 && term.includes(q))))) {
+          const active = resolveActiveOverrideCard(m, now);
           const res = {
             source: m._local ? "Merchant Override (Local)" : "Merchant Override",
             inferredCategory: "",
             isFallback: false,
-            bestCard: m["Best Card"],
-            rate: m["Effective Rate"],
-            holder: findCardholder(m["Best Card"]),
-            backup: m["Backup Card"],
-            notes: m["MCC / Category Note"],
+            bestCard: active.bestCard,
+            rate: active.rate,
+            holder: findCardholder(active.bestCard),
+            backup: active.backup,
+            notes: active.notes,
             watchOut: ""
           };
           renderResult(res);
@@ -974,19 +1095,20 @@
 
       // 2. Direct Category_Rules match
       for (const r of DB.categoryRules) {
-        const cat = (r["Category"] || "").toLowerCase();
+        const cat = normalizeMatchText(r["Category"]);
         const words = cat.split(/[\/(),&]+/).map(s => s.trim()).filter(w => w.length > 2);
         if (q.includes(cat) || words.some(w => q.includes(w))) {
+          const active = resolveActiveRuleCard(r, now);
           const res = {
             source: "Category Rule",
             inferredCategory: r["Category"],
             isFallback: false,
-            bestCard: r["#1 Best Card"],
-            rate: r["#1 Earn Rate"],
-            holder: findCardholder(r["#1 Best Card"]),
-            backup: r["#2 Best Card"] ? `${r["#2 Best Card"]} (${r["#2 Earn Rate"] || ""})` : "",
-            notes: r["#1 Key Condition / Notes"],
-            watchOut: r["Watch-Out"]
+            bestCard: active.bestCard,
+            rate: active.rate,
+            holder: findCardholder(active.bestCard),
+            backup: active.backup,
+            notes: active.notes,
+            watchOut: active.watchOut
           };
           renderResult(res);
           if (fromVoice || speakAloud) speakResult(res);
@@ -995,21 +1117,21 @@
       }
 
       // 3. Smart Merchant -> Category Inference before falling back to Catch-All
-      const inferred = inferCategoryFromQuery(q);
+      const inferred = inferCategoryFromQuery(qRaw.toLowerCase());
       if (inferred && inferred.rule) {
-        const r = inferred.rule;
+        const active = resolveActiveRuleCard(inferred.rule, now);
         const extraNote = `Inferred category: ${inferred.reason}.`;
-        const combinedNotes = r["#1 Key Condition / Notes"] ? `${extraNote} ${r["#1 Key Condition / Notes"]}` : extraNote;
+        const combinedNotes = active.notes ? `${extraNote} ${active.notes}` : extraNote;
         const res = {
           source: "Inferred Category",
           inferredCategory: inferred.categoryLabel,
           isFallback: false,
-          bestCard: r["#1 Best Card"],
-          rate: r["#1 Earn Rate"],
-          holder: findCardholder(r["#1 Best Card"]),
-          backup: r["#2 Best Card"] ? `${r["#2 Best Card"]} (${r["#2 Earn Rate"] || ""})` : "",
+          bestCard: active.bestCard,
+          rate: active.rate,
+          holder: findCardholder(active.bestCard),
+          backup: active.backup,
           notes: combinedNotes,
-          watchOut: r["Watch-Out"]
+          watchOut: active.watchOut
         };
         renderResult(res);
         if (fromVoice || speakAloud) speakResult(res);
@@ -1017,17 +1139,18 @@
       }
 
       // 4. Default Catch-All (when merchant/category cannot be inferred)
-      const catchAll = DB.categoryRules.find(r => (r["Category"] || "").toLowerCase().includes("everywhere else")) || {};
+      const catchAll = DB.categoryRules.find(r => normalizeMatchText(r["Category"]).includes("everywhere else")) || {};
+      const activeCatchAll = resolveActiveRuleCard(catchAll, now);
       const fallbackRes = {
         source: "Catch-All Default",
         inferredCategory: "Uncategorized / General Spend",
         isFallback: true,
-        bestCard: catchAll["#1 Best Card"] || "OnePay CashRewards Card",
-        rate: catchAll["#1 Earn Rate"] || "3% through Jan 31, 2027",
-        holder: findCardholder(catchAll["#1 Best Card"] || "OnePay CashRewards Card"),
-        backup: catchAll["#2 Best Card"] ? `${catchAll["#2 Best Card"]} (${catchAll["#2 Earn Rate"] || ""})` : "Citi Double Cash (2%)",
-        notes: `Could not identify a specific spend category for "${raw}"; using catch-all card.`,
-        watchOut: catchAll["Watch-Out"] || ""
+        bestCard: activeCatchAll.bestCard || "OnePay CashRewards Card",
+        rate: activeCatchAll.rate || "3% through Jan 31, 2027",
+        holder: findCardholder(activeCatchAll.bestCard || "OnePay CashRewards Card"),
+        backup: activeCatchAll.backup || "Citi Double Cash (2%)",
+        notes: `Could not identify a specific spend category for "${raw}"; using catch-all card.${activeCatchAll.notes ? " " + activeCatchAll.notes : ""}`,
+        watchOut: activeCatchAll.watchOut || ""
       };
       renderResult(fallbackRes);
       if (fromVoice || speakAloud) speakResult(fallbackRes);

@@ -218,7 +218,10 @@ test("Merchant-to-Category inference classifies un-overridden merchants", () => 
     ["PG&E", /Inferred Category/, /Utilities/, /Discover It/],
     ["AMC", /Inferred Category/, /Entertainment & Live Events/, /Discover It/],
     ["Harbor Freight", /Inferred Category/, /Home Improvement/, /BofA Custom Cash/],
-    ["Macy's", /Inferred Category/, /Department Stores/, /Discover It/],
+    ["Macy's", /Inferred Category/, /Department Stores/, /OnePay CashRewards Card/],
+    ["Kohl\u2019s", /Inferred Category/, /Department Stores/, /OnePay CashRewards Card/],
+    ["Kohl's", /Inferred Category/, /Department Stores/, /OnePay CashRewards Card/],
+    ["Kohls", /Inferred Category/, /Department Stores/, /OnePay CashRewards Card/],
   ];
 
   for (const [query, expectedSource, expectedCat, expectedCard] of cases) {
@@ -375,4 +378,49 @@ test("Teach Exception parses natural language, submits silently to Google Form, 
 
   // Conversational question should NOT trigger exception mode
   assert.equal(context.parseExceptionRule("What card is best at Ralphs?"), null);
+});
+
+test("Date-window guard hides future deals until start date and flips expired promos", () => {
+  const { context } = loadAppContext();
+
+  const futureRule = {
+    Category: "Department Stores",
+    "#1 Best Card": "Discover It",
+    "#1 Earn Rate": "5% (Q1 2027: Jan 1 - Mar 31)",
+    "#1 Key Condition / Notes": "Q1 2027 only",
+    "#2 Best Card": "OnePay CashRewards Card",
+    "#2 Earn Rate": "3% through Jan 31, 2027",
+    "#2 Key Condition / Notes": "Active fallback",
+    "Watch-Out": "",
+  };
+
+  // In Dec 2026: Q1 2027 deal has not started yet -> promote #2
+  const decPick = context.resolveActiveRuleCard(futureRule, new Date(2026, 11, 13));
+  assert.equal(decPick.bestCard, "OnePay CashRewards Card");
+  assert.match(decPick.notes, /starts Q1 2027/);
+
+  // In Jan 2027: Q1 2027 deal is active -> show #1
+  const janPick = context.resolveActiveRuleCard(futureRule, new Date(2027, 0, 15));
+  assert.equal(janPick.bestCard, "Discover It");
+
+  // Catch-all OnePay promo expires Jan 31, 2027 -> flips to Citi Double Cash in Feb 2027
+  const catchAllRule = {
+    Category: "Everywhere Else (Catch-All)",
+    "#1 Best Card": "OnePay CashRewards Card",
+    "#1 Earn Rate": "3% through Jan 31, 2027",
+    "#2 Best Card": "Citi Double Cash",
+    "#2 Earn Rate": "2%",
+  };
+  assert.equal(context.resolveActiveRuleCard(catchAllRule, new Date(2027, 0, 15)).bestCard, "OnePay CashRewards Card");
+  assert.equal(context.resolveActiveRuleCard(catchAllRule, new Date(2027, 1, 5)).bestCard, "Citi Double Cash");
+
+  // Hybrid ongoing rate stays active after Q4 ends
+  const diningRule = {
+    Category: "Dining / Restaurants",
+    "#1 Best Card": "Chase Freedom Flex",
+    "#1 Earn Rate": "7% (Q4 2026 stacked) / 3% ongoing",
+    "#2 Best Card": "Sam's Club Mastercard",
+    "#2 Earn Rate": "3%",
+  };
+  assert.equal(context.resolveActiveRuleCard(diningRule, new Date(2027, 1, 5)).bestCard, "Chase Freedom Flex");
 });

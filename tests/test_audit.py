@@ -124,6 +124,23 @@ class TestAuditTransactions(unittest.TestCase):
         self.assertEqual(batch[1]["data"][0], audit.AUDIT_HEADERS)
         self.assertEqual(len(batch[1]["data"]), 1 + len(findings))
 
+    def test_smart_apostrophe_normalization_and_deal_date_windows(self):
+        self.assertEqual(audit.normalize_match_text("Kohl\u2019s"), "kohls")
+        self.assertEqual(audit.normalize_match_text("Kohl's"), "kohls")
+        self.assertEqual(audit.normalize_match_text("Trader Joe\u2019s"), "trader joes")
+
+        rec = audit.recommend_for_merchant(
+            self.db, self.clues, "Kohl\u2019s", "KOHL\u2019S #1234", as_of=datetime.date(2026, 12, 13)
+        )
+        self.assertEqual(rec["category"], "Department Stores")
+        self.assertEqual(rec["bestCard"], "OnePay CashRewards Card")
+
+        self.assertFalse(audit.is_deal_active("5% (Q1 2027: Jan 1 - Mar 31)", datetime.date(2026, 12, 13)))
+        self.assertTrue(audit.is_deal_active("5% (Q1 2027: Jan 1 - Mar 31)", datetime.date(2027, 1, 15)))
+        self.assertTrue(audit.is_deal_active("3% through Jan 31, 2027", datetime.date(2027, 1, 31)))
+        self.assertFalse(audit.is_deal_active("3% through Jan 31, 2027", datetime.date(2027, 2, 1)))
+        self.assertTrue(audit.is_deal_active("7% (Q4 2026 stacked) / 3% ongoing", datetime.date(2027, 2, 1)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
