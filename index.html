@@ -1492,6 +1492,17 @@
       }).join("") || '<div class="wallet-card"><div class="row">No audited charges match this filter.</div></div>';
     }
 
+    if (
+      typeof navigator !== "undefined" &&
+      "serviceWorker" in navigator &&
+      typeof window !== "undefined" &&
+      typeof window.addEventListener === "function"
+    ) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+
     loadPublishedSheetData();
   </script>
 </body>

@@ -31,7 +31,7 @@ Build a fast, low-friction household credit card rewards lookup and transaction-
 5. **All Cards Browse/Filter View & PWA Metadata**
    - Added a second view (**All Cards**) with text search and filter chips (`All`, `Mark`, `Yael`, `Costco OK`, `No FTF`, `$0 Fee`) to inspect card details, caps, fees, and acceptance notes.
    - Corrected **Costco OK** to **Visa only** (U.S. Costco warehouses and gas pumps accept Visa only in-store; Mastercard works on `Costco.com` only, and Citi Custom Cash excludes wholesale clubs).
-   - Linked `manifest.webmanifest` and PNG icons (`icon-180.png`, `icon-192.png`, `icon-512.png`) for standalone app installation on Windows, Android, and iPhone.
+   - Linked `manifest.webmanifest`, stylized dark-blue credit card PNG icons (`icon-180.png`, `icon-192.png`, `icon-512.png`, sized within Android's maskable circular safe zone), and a lightweight network-first same-origin Service Worker (`sw.js`) for standalone WebAPK installation (badge-free on Android Chrome) and offline app-shell caching across Windows, Android, and iPhone.
 
 6. **Merchant-to-Category Inference, Punctuation Normalization & Active-Deal Date Guards**
    - When a query (such as *"Ralphs"*) is not explicitly in `Merchant_Overrides` or directly matched in `Category_Rules`, the lookup engine infers the merchant's spend category before falling back to the general catch-all card.

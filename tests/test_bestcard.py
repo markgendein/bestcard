@@ -6,6 +6,7 @@ import pathlib
 import re
 import struct
 import unittest
+import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX_HTML = ROOT / "index.html"
@@ -54,6 +55,22 @@ def read_png_dimensions(path: pathlib.Path):
     if chunk_type != b"IHDR":
         raise ValueError(f"{path.name} missing IHDR chunk")
     return struct.unpack(">II", data[16:24])
+
+
+def read_png_idat_distinct_bytes(path: pathlib.Path) -> int:
+    """Return the count of distinct byte values in decompressed PNG IDAT data."""
+    data = path.read_bytes()
+    pos = 8
+    idat_chunks = []
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        ctype = data[pos + 4 : pos + 8]
+        chunk_data = data[pos + 8 : pos + 8 + length]
+        if ctype == b"IDAT":
+            idat_chunks.append(chunk_data)
+        pos += 12 + length
+    raw = zlib.decompress(b"".join(idat_chunks))
+    return len(set(raw))
 
 
 def extract_js_literal(script_text: str, const_name: str):
@@ -113,7 +130,7 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
         cls.manifest = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
 
     def test_required_files_exist(self):
-        for rel in ("index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"):
+        for rel in ("index.html", "manifest.webmanifest", "sw.js", "icon-180.png", "icon-192.png", "icon-512.png"):
             self.assertTrue((ROOT / rel).is_file(), f"Missing required file: {rel}")
 
     def test_manifest_structure_and_icons(self):
@@ -128,11 +145,27 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
             w, h = read_png_dimensions(icon_path)
             expected_w, expected_h = map(int, icon["sizes"].split("x"))
             self.assertEqual((w, h), (expected_w, expected_h), f"Dimension mismatch for {icon['src']}")
+            self.assertGreater(
+                read_png_idat_distinct_bytes(icon_path),
+                32,
+                f"Icon {icon['src']} appears to be blank or single-color",
+            )
 
         # Also verify Apple touch icon referenced in index.html
         self.assertIn("manifest.webmanifest", self.parser.links)
         self.assertIn("icon-180.png", self.parser.links)
         self.assertEqual(read_png_dimensions(ROOT / "icon-180.png"), (180, 180))
+        self.assertGreater(
+            read_png_idat_distinct_bytes(ROOT / "icon-180.png"),
+            32,
+            "icon-180.png appears to be blank or single-color",
+        )
+
+    def test_service_worker_registered_and_valid(self):
+        self.assertIn('serviceWorker.register("./sw.js")', self.script_text)
+        sw_text = (ROOT / "sw.js").read_text(encoding="utf-8")
+        self.assertIn('addEventListener("fetch"', sw_text)
+        self.assertIn("self.location.origin", sw_text)
 
     def test_dom_ids_unique_and_complete(self):
         self.assertEqual(len(self.parser.ids), len(set(self.parser.ids)), "Duplicate DOM element IDs found")
