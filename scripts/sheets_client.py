@@ -10,10 +10,18 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Callable
+
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import http_retry  # noqa: E402
 
 SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets"
@@ -54,17 +62,48 @@ def get_access_token(service_account_info: dict[str, Any]) -> str:
     creds = service_account.Credentials.from_service_account_info(
         service_account_info, scopes=[SHEETS_SCOPE]
     )
+    start = time.monotonic()
     creds.refresh(Request())
+    elapsed = max(0.0, time.monotonic() - start)
+    http_retry._default_log(
+        f"[http] service=google_oauth op='POST token' attempt=1/1 status=200 "
+        f"duration_s={elapsed:.2f} retries=0 outcome=ok"
+    )
     if not creds.token:
         raise RuntimeError("Failed to obtain access token from Service Account.")
     return str(creds.token)
 
 
+def _format_sheets_operation(method: str, url: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    path = urllib.parse.unquote(parsed.path)
+    marker = "/values/"
+    if marker in path:
+        return f"{method} values/{path.split(marker, 1)[1]}"
+    return f"{method} {path}"
+
+
 class ServiceAccountSheetsClient:
     """Minimal Google Sheets API v4 wrapper matching our batch op format."""
 
-    def __init__(self, access_token: str):
+    def __init__(
+        self,
+        access_token: str,
+        *,
+        timeout: float = http_retry.DEFAULT_TIMEOUT_SECONDS,
+        max_retries: int = http_retry.DEFAULT_MAX_RETRIES,
+        backoff_seconds: tuple[float, ...] = http_retry.DEFAULT_BACKOFF_SECONDS,
+        opener: Callable[..., Any] | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+        log_fn: Callable[[str], None] | None = None,
+    ):
         self.access_token = access_token
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.backoff_seconds = backoff_seconds
+        self.opener = opener
+        self.sleep_fn = sleep_fn
+        self.log_fn = log_fn
 
     @classmethod
     def from_env(
@@ -86,9 +125,19 @@ class ServiceAccountSheetsClient:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else {}
+            _, raw_bytes = http_retry.urlopen_with_retry(
+                req,
+                service="sheets",
+                operation=_format_sheets_operation(method, url),
+                timeout=self.timeout,
+                max_retries=self.max_retries,
+                backoff_seconds=self.backoff_seconds,
+                opener=self.opener,
+                sleep_fn=self.sleep_fn,
+                log_fn=self.log_fn,
+            )
+            raw = raw_bytes.decode("utf-8")
+            return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(

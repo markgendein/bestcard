@@ -16,6 +16,7 @@ import argparse
 import os
 import pathlib
 import sys
+import time
 from typing import Any
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
@@ -141,6 +142,7 @@ def main() -> int:
     if not simplefin_url:
         raise SystemExit("Missing SIMPLEFIN_ACCESS_URL environment variable.")
 
+    start = time.monotonic()
     client = sc.ServiceAccountSheetsClient.from_env()
     summary = run_sync(
         client,
@@ -150,12 +152,15 @@ def main() -> int:
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
         dry_run=args.dry_run,
     )
+    total_s = max(0.0, time.monotonic() - start)
     print(
-        f"Sync complete (dry_run={summary['dry_run']}): "
+        f"Sync complete (dry_run={summary['dry_run']}, duration_s={total_s:.2f}): "
         f"rules_processed={summary['rules_processed']}, "
+        f"rules_for_review={summary['rules_for_review']}, "
         f"rules_skipped={summary['rules_skipped']}, "
         f"transactions_audited={summary['transactions_audited']}, "
-        f"counts={summary['status_counts']}"
+        f"counts={summary['status_counts']}",
+        flush=True,
     )
     return 0
 

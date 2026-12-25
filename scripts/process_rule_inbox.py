@@ -25,6 +25,7 @@ SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import audit_transactions as audit  # noqa: E402
+import http_retry  # noqa: E402
 
 DEFAULT_GMAIL_ACCOUNT = "markgendein@gmail.com"
 DEFAULT_SPREADSHEET_ID = audit.DEFAULT_SPREADSHEET_ID
@@ -249,8 +250,14 @@ def classify_rule_with_gemini(
         headers={"Content-Type": "application/json", "User-Agent": "BestCardSync/1.0"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+        _, raw_bytes = http_retry.urlopen_with_retry(
+            req,
+            service="gemini",
+            operation=f"POST models/{model}:generateContent",
+            timeout=http_retry.DEFAULT_TIMEOUT_SECONDS,
+            max_retries=http_retry.DEFAULT_MAX_RETRIES,
+        )
+        body = json.loads(raw_bytes.decode("utf-8"))
         text = body["candidates"][0]["content"]["parts"][0]["text"]
         parsed = json.loads(text)
     except Exception as exc:

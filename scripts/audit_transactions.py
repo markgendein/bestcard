@@ -21,10 +21,17 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Callable
+
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import http_retry  # noqa: E402
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX_HTML = REPO_ROOT / "index.html"
@@ -223,7 +230,17 @@ def load_rules_db(offline: bool = False) -> tuple[dict[str, list[dict[str, str]]
     return fallback_db, clues
 
 
-def fetch_simplefin_accounts(access_url: str, days: int = 14) -> dict[str, Any]:
+def fetch_simplefin_accounts(
+    access_url: str,
+    days: int = 14,
+    *,
+    timeout: float = http_retry.DEFAULT_TIMEOUT_SECONDS,
+    max_retries: int = http_retry.DEFAULT_MAX_RETRIES,
+    backoff_seconds: tuple[float, ...] = http_retry.DEFAULT_BACKOFF_SECONDS,
+    opener: Callable[..., Any] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    log_fn: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
     parts = urllib.parse.urlsplit(access_url.strip())
     host = parts.hostname or ""
     if parts.port:
@@ -243,8 +260,18 @@ def fetch_simplefin_accounts(access_url: str, days: int = 14) -> dict[str, Any]:
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    _, raw = http_retry.urlopen_with_retry(
+        req,
+        service="simplefin",
+        operation=f"GET /accounts?days={days}",
+        timeout=timeout,
+        max_retries=max_retries,
+        backoff_seconds=backoff_seconds,
+        opener=opener,
+        sleep_fn=sleep_fn,
+        log_fn=log_fn,
+    )
+    return json.loads(raw.decode("utf-8"))
 
 
 def load_account_map(path: pathlib.Path = DEFAULT_ACCOUNT_MAP_PATH) -> dict[str, str]:
