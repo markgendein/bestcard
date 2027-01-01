@@ -37,6 +37,7 @@ OVERRIDE_HEADERS = [
     "Effective Rate",
     "Backup Card",
     "MCC / Category Note",
+    "Linked Category",
 ]
 
 
@@ -100,17 +101,21 @@ def parse_rule_text(
                         "Effective Rate": str(suggested.get("rate") or "").strip(),
                         "Backup Card": str(suggested.get("backupCard") or "").strip(),
                         "MCC / Category Note": str(suggested.get("note") or f'Fix Me feedback: "{d.get("feedback", "")}"').strip(),
+                        "Linked Category": str(suggested.get("linkedCategory") or "").strip(),
                     }
                 feedback = str(d.get("feedback") or "").strip()
+                cleaned_fb = re.sub(r"^(?:wrong\s+category\s*[—–\-:]\s*)", "", feedback, flags=re.I)
+                cleaned_fb = re.sub(r"^this\s+", "", cleaned_fb, flags=re.I).strip()
                 query = str(d.get("query") or "").strip()
                 # Try parsing direct merchant override phrases inside Fix Me feedback
                 for candidate in (
+                    f"{query} {cleaned_fb}" if query and re.match(r"^(?:is|codes\s+as|counts\s+as|should\s+be|should\s+use)\b", cleaned_fb, re.I) else "",
+                    f"{cleaned_fb} at {query}" if query and re.match(r"^(?:always\s+)?use\s+", cleaned_fb, re.I) and not re.search(r"\b(?:at|for|on)\b", cleaned_fb, re.I) else "",
+                    cleaned_fb,
                     feedback,
-                    f"{query} {feedback}" if query and re.match(r"^(?:is|codes\s+as|should\s+be|should\s+use)\b", feedback, re.I) else "",
-                    f"{feedback} at {query}" if query and re.match(r"^(?:always\s+)?use\s+", feedback, re.I) and not re.search(r"\b(?:at|for|on)\b", feedback, re.I) else "",
                 ):
                     if candidate:
-                        parsed_fb = parse_rule_text(candidate, db, clues, details_json="")
+                        parsed_fb = parse_rule_text(candidate, db, clues, details_json="", as_of=as_of)
                         if parsed_fb:
                             return parsed_fb
                 return None
@@ -171,6 +176,8 @@ def parse_rule_text(
         merchant = re.sub(r"\s+", " ", m.group(1).strip())
         target = m.group(2).strip()
         if merchant and target:
+            if re.match(r"^(?:which|what|where|who|how|wrong category|matching bug|this|it|that)\b", merchant, re.I):
+                return None
             card = find_card_fuzzy(db, target)
             if card:
                 return {
@@ -180,6 +187,7 @@ def parse_rule_text(
                     "Effective Rate": card.get("Base Earn Rate", "See card details"),
                     "Backup Card": "Citi Double Cash",
                     "MCC / Category Note": f'Added via rule request: "{primary}"',
+                    "Linked Category": "",
                 }
 
             rec = audit.recommend_for_merchant(db, clues, target, target, as_of=as_of)
@@ -191,6 +199,7 @@ def parse_rule_text(
                     "Effective Rate": rec["rate"],
                     "Backup Card": rec.get("backupCard", ""),
                     "MCC / Category Note": f'Classified as {rec["category"]} from request "{primary}". {rec.get("notes", "")}'.strip(),
+                    "Linked Category": rec.get("category", ""),
                 }
 
     # Fallback: use structured Details JSON submitted by the PWA if it already resolved a card
@@ -299,7 +308,7 @@ def build_override_batch(
             ops.append(
                 {
                     "op": "write",
-                    "range": f"Merchant_Overrides!A{row_num}:F{row_num}",
+                    "range": f"Merchant_Overrides!A{row_num}:G{row_num}",
                     "data": [values],
                 }
             )

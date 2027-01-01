@@ -182,6 +182,24 @@
       margin-top: 10px; padding: 10px 12px; border-radius: 10px;
       background: var(--danger-soft); color: var(--danger); font-size: 0.84rem; line-height: 1.4;
     }
+    .status-pill.dismissed { background: #f1f5f9; color: #64748b; }
+    .ai-pill {
+      display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 8px;
+      background: #f5f3ff; border: 1px solid #ddd6fe; color: #5b21b6;
+      font-size: 0.8rem; font-weight: 700;
+    }
+    .confidence-pill {
+      display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 999px;
+      font-size: 0.74rem; font-weight: 700;
+    }
+    .confidence-pill.high { background: var(--infer-bg); color: var(--infer-text); border: 1px solid var(--infer-border); }
+    .confidence-pill.medium { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #fde68a; }
+    .confidence-pill.low { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
+    .ai-box {
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: #f5f3ff; border: 1px solid #ddd6fe; color: #4c1d95;
+      font-size: 0.85rem; line-height: 1.45;
+    }
     .btn-action:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-action.danger { border-color: #fecaca; background: var(--danger-soft); color: var(--danger); }
     .tab-btn { font-size: 0.82rem; padding: 8px 4px; }
@@ -237,7 +255,7 @@
         <button class="pill" onclick="quickQuery('Groceries')">Groceries</button>
         <button class="pill" onclick="quickQuery('Gas & EV Charging')">Gas</button>
         <button class="pill" onclick="quickQuery('Dining / Restaurants')">Dining</button>
-        <button class="pill" onclick="quickQuery('Costco')">Costco</button>
+        <button class="pill" onclick="quickQuery('Sam\'s Club')">Sam's Club</button>
         <button class="pill" onclick="quickQuery('Amazon.com')">Amazon</button>
         <button class="pill" onclick="quickQuery('Walmart')">Walmart</button>
         <button class="pill" onclick="quickQuery('Drugstores')">Drugstores</button>
@@ -264,7 +282,7 @@
         <button class="pill selected" onclick="setWalletFilter('ALL', this)">All</button>
         <button class="pill" onclick="setWalletFilter('Mark', this)">Mark</button>
         <button class="pill" onclick="setWalletFilter('Yael', this)">Yael</button>
-        <button class="pill" onclick="setWalletFilter('COSTCO', this)">Costco OK</button>
+        <button class="pill" onclick="setWalletFilter('VISA', this)">Visa</button>
         <button class="pill" onclick="setWalletFilter('NOFTF', this)">No FTF</button>
         <button class="pill" onclick="setWalletFilter('NOAF', this)">$0 Fee</button>
       </div>
@@ -469,8 +487,10 @@
         { "Category": "Everywhere Else (Catch-All)", "#1 Best Card": "OnePay CashRewards Card", "#1 Earn Rate": "3% through Jan 31, 2027", "#1 Key Condition / Notes": "3% catch-all through Jan 31, 2027; 1.5% thereafter (switch to Fidelity Visa / Citi Double Cash Feb 1, 2027).", "#2 Best Card": "Fidelity Rewards Visa Signature / Citi Double Cash", "#2 Earn Rate": "2%", "Watch-Out": "OnePay drops to 1.5% after Jan 31, 2027." }
       ],
       merchantOverrides: [
-        { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% through Jan 31, 2027", "Backup Card": "Citi Double Cash (2%)", "MCC / Category Note": "Car washes usually code as Automotive / Car Wash (non-gas)." },
-        { "Merchant Name": "Costco (Warehouse)", "Keywords / Aliases": "costco, costco wholesale, costco warehouse", "Best Card": "AAA Daily Advantage", "Effective Rate": "3% (Visa, up to $500/yr combined cap)", "Backup Card": "Fidelity Rewards Visa Signature (2% Visa)", "MCC / Category Note": "U.S. Costco warehouses accept Visa ONLY in-store (Mastercard works on Costco.com only; Amex & Discover not accepted). Citi Custom Cash excludes wholesale clubs (1% only)." }
+        { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash, auto detail", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% (through Jan 31, 2027)", "Backup Card": "Fidelity Rewards Visa Signature / Citi Double Cash (2%)", "MCC / Category Note": "Car washes typically code as Automotive / Car Wash (MCC 7542, non-gas), so 5% gas cards only earn 1%.", "Linked Category": "" },
+        { "Merchant Name": "Sam's Club (Warehouse)", "Keywords / Aliases": "sams club, sam's club, sams warehouse", "Best Card": "Sam's Club Mastercard", "Effective Rate": "3% (with Plus membership)", "Backup Card": "AAA Daily Advantage", "MCC / Category Note": "Plus members earn 3% (Club members 1%). AAA Daily Advantage earns 3% wholesale club (shared $500/yr cap).", "Linked Category": "" },
+        { "Merchant Name": "Trader Joe's", "Keywords / Aliases": "trader joes, trader joe, tjs", "Best Card": "AAA Daily Advantage", "Effective Rate": "5% (up to $500/yr combined cap)", "Backup Card": "Amex Blue Cash Everyday", "MCC / Category Note": "Codes cleanly as Grocery Store / Supermarket (MCC 5411). Linked to Groceries / Supermarkets rule.", "Linked Category": "Groceries / Supermarkets" },
+        { "Merchant Name": "Gelson's", "Keywords / Aliases": "gelsons, gelson's, gelsons market", "Best Card": "AAA Daily Advantage", "Effective Rate": "5% (up to $500/yr combined cap)", "Backup Card": "Chase Freedom Flex (Q1 2027) / Discover It (Q1 2027)", "MCC / Category Note": "Southern California supermarket chain; codes as Grocery Store / Supermarket (MCC 5411). Linked to Groceries / Supermarkets rule.", "Linked Category": "Groceries / Supermarkets" }
       ],
       auditFindings: [],
       proposedUpdates: []
@@ -487,6 +507,8 @@
     let isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
     let pendingRuleDraft = null;
     let lastLookupContext = null;
+    let lastAiAssessment = null;
+    let lookupSeq = 0;
     let recognition = null;
     let isListening = false;
     let speakAloud = false;
@@ -690,7 +712,39 @@
       };
     }
 
+    function matchesOverrideTerm(q, term) {
+      if (!q || !term) return false;
+      if (q === term) return true;
+      if (term.length <= 3) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(^|\\b|\\s)${escaped}(\\b|\\s|$)`, "i").test(q);
+      }
+      if (q.includes(term)) return true;
+      if (q.length >= 4 && term.includes(q)) return true;
+      return false;
+    }
+
     function resolveActiveOverrideCard(overrideRow, now = new Date()) {
+      const linkedCat = String(overrideRow["Linked Category"] || "").trim();
+      if (linkedCat) {
+        const linkedRule = findCategoryRule(linkedCat);
+        if (linkedRule) {
+          const active = resolveActiveRuleCard(linkedRule, now);
+          const ownNote = String(overrideRow["MCC / Category Note"] || "").trim();
+          const combinedNotes = ownNote && active.notes && !active.notes.includes(ownNote)
+            ? `${ownNote} ${active.notes}`
+            : (ownNote || active.notes || "");
+          return {
+            bestCard: active.bestCard,
+            rate: active.rate,
+            backup: active.backup || overrideRow["Backup Card"] || "",
+            notes: combinedNotes,
+            watchOut: active.watchOut || "",
+            linkedCategory: linkedRule["Category"] || linkedCat
+          };
+        }
+      }
+
       const primaryCard = overrideRow["Best Card"] || "";
       const primaryRate = overrideRow["Effective Rate"] || "";
       const st = getDealStatus(`${primaryCard} ${primaryRate}`, now);
@@ -699,7 +753,9 @@
           bestCard: primaryCard,
           rate: primaryRate,
           backup: overrideRow["Backup Card"] || "",
-          notes: overrideRow["MCC / Category Note"] || ""
+          notes: overrideRow["MCC / Category Note"] || "",
+          watchOut: "",
+          linkedCategory: linkedCat
         };
       }
       const backupRaw = overrideRow["Backup Card"];
@@ -712,7 +768,9 @@
         bestCard: backupCardClean || backupRaw,
         rate: backupRateMatch ? backupRateMatch[1] : "",
         backup: "",
-        notes: overrideRow["MCC / Category Note"] ? `${prefix} ${overrideRow["MCC / Category Note"]}` : prefix
+        notes: overrideRow["MCC / Category Note"] ? `${prefix} ${overrideRow["MCC / Category Note"]}` : prefix,
+        watchOut: "",
+        linkedCategory: linkedCat
       };
     }
 
@@ -998,9 +1056,18 @@
         .replace(/"/g, "&quot;");
     }
 
+    function parseMissedAmount(val) {
+      const num = parseFloat(String(val || "0").replace(/[^0-9.-]/g, ""));
+      return Number.isFinite(num) ? num : 0;
+    }
+
+    function isActionableWrongCard(a) {
+      return (a["Status"] || "").toLowerCase() === "wrong card" && parseMissedAmount(a["Missed Cash Back"]) > 0.004;
+    }
+
     function updateCardCount() {
       document.getElementById("cardCount").textContent = DB.cards.length;
-      const wrongCount = (DB.auditFindings || []).filter(a => (a["Status"] || "").toLowerCase() === "wrong card").length;
+      const wrongCount = (DB.auditFindings || []).filter(isActionableWrongCard).length;
       const auditCountEl = document.getElementById("auditCount");
       if (auditCountEl) auditCountEl.textContent = wrongCount;
       const pendingCount = (DB.proposedUpdates || []).filter(u => (u["Status"] || "Pending").toLowerCase() === "pending").length;
@@ -1187,8 +1254,8 @@
       const merchantName = toTitleCase(m[1]);
       const targetPhrase = m[2].trim();
       if (!merchantName || !targetPhrase) return null;
-      // Avoid hijacking conversational questions like "where is ..." or "what is ..."
-      if (/^(which|what|where|who|how|i'm|i am|we're|we are)\b/i.test(merchantName)) return null;
+      // Avoid hijacking conversational questions or Fix Me quick-hint prefixes
+      if (/^(which|what|where|who|how|i'm|i am|we're|we are|wrong category|matching bug|this|it|that)\b/i.test(merchantName)) return null;
 
       const matchedCard = findCardByFuzzyName(targetPhrase);
       if (matchedCard) {
@@ -1201,6 +1268,7 @@
           rate: matchedCard["Base Earn Rate"] || "See card details",
           backupCard: "Citi Double Cash",
           note: `User exception: "${rawInput.trim()}"`,
+          linkedCategory: "",
           resolved: true
         };
       }
@@ -1217,6 +1285,7 @@
           rate: active.rate,
           backupCard: active.backup || "",
           note: `Taught as ${matchedCat.categoryLabel} ("${rawInput.trim()}"). ${active.notes || ""}`.trim(),
+          linkedCategory: matchedCat.categoryLabel,
           resolved: true
         };
       }
@@ -1230,6 +1299,7 @@
         rate: "",
         backupCard: "",
         note: `Send to agent to classify "${rawInput.trim()}" and add to Merchant_Overrides.`,
+        linkedCategory: "",
         resolved: false
       };
     }
@@ -1244,7 +1314,8 @@
           bestCard: proposal.bestCard || "",
           effectiveRate: proposal.rate || "",
           backupCard: proposal.backupCard || "",
-          note: proposal.note || ""
+          note: proposal.note || "",
+          linkedCategory: proposal.linkedCategory || ""
         })
       });
       if (res.status === 401) {
@@ -1287,7 +1358,8 @@
           "Best Card": p.bestCard,
           "Effective Rate": p.rate,
           "Backup Card": p.backupCard,
-          "MCC / Category Note": p.note
+          "MCC / Category Note": p.note,
+          "Linked Category": p.linkedCategory || ""
         });
       }
 
@@ -1369,18 +1441,21 @@
       for (const m of sortedOverrides) {
         const name = normalizeMatchText(m["Merchant Name"]);
         const aliases = (m["Keywords / Aliases"] || "").split(",").map(s => normalizeMatchText(s)).filter(Boolean);
-        if ([name, ...aliases].some(term => term && (q === term || q.includes(term) || (q.length >= 4 && term.includes(q))))) {
+        if ([name, ...aliases].some(term => matchesOverrideTerm(q, term))) {
           const active = resolveActiveOverrideCard(m, now);
+          const sourceLabel = active.linkedCategory
+            ? (m._local ? "Merchant Override (Local • Linked)" : "Merchant Override • Linked")
+            : (m._local ? "Merchant Override (Local)" : "Merchant Override");
           const res = {
-            source: m._local ? "Merchant Override (Local)" : "Merchant Override",
-            inferredCategory: "",
+            source: sourceLabel,
+            inferredCategory: active.linkedCategory || "",
             isFallback: false,
             bestCard: active.bestCard,
             rate: active.rate,
             holder: findCardholder(active.bestCard),
             backup: active.backup,
             notes: active.notes,
-            watchOut: ""
+            watchOut: active.watchOut || ""
           };
           renderResult(res);
           if (fromVoice || speakAloud) speakResult(res);
@@ -1433,7 +1508,9 @@
         return;
       }
 
-      // 4. Default Catch-All (when merchant/category cannot be inferred)
+      // 4. Default Catch-All (then attempt non-deterministic AI lookup when online)
+      const seq = ++lookupSeq;
+      lastAiAssessment = null;
       const catchAll = DB.categoryRules.find(r => normalizeMatchText(r["Category"]).includes("everywhere else")) || {};
       const activeCatchAll = resolveActiveRuleCard(catchAll, now);
       const fallbackRes = {
@@ -1443,12 +1520,126 @@
         bestCard: activeCatchAll.bestCard || "OnePay CashRewards Card",
         rate: activeCatchAll.rate || "3% through Jan 31, 2027",
         holder: findCardholder(activeCatchAll.bestCard || "OnePay CashRewards Card"),
-        backup: activeCatchAll.backup || "Citi Double Cash (2%)",
-        notes: `Could not identify a specific spend category for "${raw}"; using catch-all card.${activeCatchAll.notes ? " " + activeCatchAll.notes : ""}`,
-        watchOut: activeCatchAll.watchOut || ""
+        backup: activeCatchAll.backup || "Fidelity Rewards Visa Signature (2%)",
+        notes: isOnline
+          ? `No deterministic rule matched "${raw}". Checking merchant category via Google Search...`
+          : `Offline — no deterministic rule matched "${raw}"; using catch-all card.${activeCatchAll.notes ? " " + activeCatchAll.notes : ""}`,
+        watchOut: activeCatchAll.watchOut || "",
+        aiLoading: isOnline
       };
       renderResult(fallbackRes);
-      if (fromVoice || speakAloud) speakResult(fallbackRes);
+      if (isOnline) {
+        classifyMerchantFallback(raw, qRaw, seq, fromVoice, activeCatchAll);
+      } else if (fromVoice || speakAloud) {
+        speakResult(fallbackRes);
+      }
+    }
+
+    async function classifyMerchantFallback(rawQuery, cleanQuery, seq, fromVoice, activeCatchAll) {
+      try {
+        const categories = (DB.categoryRules || []).map(r => r["Category"]).filter(Boolean);
+        const res = await fetchJsonWithTimeout(
+          "/api/classify-merchant",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: cleanQuery || rawQuery, categories })
+          },
+          12000
+        );
+        if (seq !== lookupSeq) return; // stale response superseded by newer search
+        if (!res.ok || !res.data || !res.data.category) {
+          throw new Error(res.data?.error || `HTTP ${res.status}`);
+        }
+        const ai = res.data;
+        const matchedRule = findCategoryRule(ai.category)
+          || DB.categoryRules.find(r => normalizeMatchText(r["Category"]).includes("everywhere else"))
+          || {};
+        const active = resolveActiveRuleCard(matchedRule, new Date());
+        const isCatchAll = normalizeMatchText(matchedRule["Category"] || ai.category).includes("everywhere else");
+
+        lastAiAssessment = {
+          query: cleanQuery || rawQuery,
+          merchantName: ai.merchantName || cleanQuery || rawQuery,
+          category: matchedRule["Category"] || ai.category,
+          mccGuess: ai.mccGuess || "",
+          confidence: Number.isFinite(Number(ai.confidence)) ? Number(ai.confidence) : 50,
+          confidenceLevel: ai.confidenceLevel || "Medium",
+          rationale: ai.rationale || "",
+          usedSearch: Boolean(ai.usedSearch),
+          sources: Array.isArray(ai.sources) ? ai.sources : [],
+          bestCard: active.bestCard || activeCatchAll.bestCard,
+          rate: active.rate || activeCatchAll.rate,
+          backup: active.backup || activeCatchAll.backup
+        };
+
+        const aiResult = {
+          source: ai.usedSearch ? "AI Assessment • Google Search" : "AI Assessment • Model Estimate",
+          inferredCategory: matchedRule["Category"] || ai.category,
+          isFallback: isCatchAll,
+          bestCard: active.bestCard || activeCatchAll.bestCard,
+          rate: active.rate || activeCatchAll.rate,
+          holder: findCardholder(active.bestCard || activeCatchAll.bestCard),
+          backup: active.backup || activeCatchAll.backup,
+          notes: active.notes || "",
+          watchOut: active.watchOut || "",
+          ai: lastAiAssessment
+        };
+        renderResult(aiResult);
+        if (fromVoice || speakAloud) speakResult(aiResult);
+      } catch (err) {
+        if (seq !== lookupSeq) return;
+        const offlineNote = `AI merchant lookup unavailable (${err?.message || "offline"}) — showing catch-all card.`;
+        renderResult({
+          source: "Catch-All Default",
+          inferredCategory: "Uncategorized / General Spend",
+          isFallback: true,
+          bestCard: activeCatchAll.bestCard || "OnePay CashRewards Card",
+          rate: activeCatchAll.rate || "3% through Jan 31, 2027",
+          holder: findCardholder(activeCatchAll.bestCard || "OnePay CashRewards Card"),
+          backup: activeCatchAll.backup || "Fidelity Rewards Visa Signature (2%)",
+          notes: `${offlineNote}${activeCatchAll.notes ? " " + activeCatchAll.notes : ""}`,
+          watchOut: activeCatchAll.watchOut || ""
+        });
+      }
+    }
+
+    async function saveAiAssessmentOverride() {
+      if (!lastAiAssessment) return;
+      const ai = lastAiAssessment;
+      const noteParts = [
+        ai.rationale || `Classified as ${ai.category} via AI assessment.`,
+        ai.mccGuess && ai.mccGuess !== "Unknown" ? `(${ai.mccGuess})` : ""
+      ].filter(Boolean).join(" ");
+      const proposal = {
+        merchantName: ai.merchantName,
+        keywords: normalizeMatchText(ai.query === ai.merchantName ? ai.merchantName : `${ai.merchantName}, ${ai.query}`),
+        bestCard: ai.bestCard,
+        rate: ai.rate,
+        backupCard: ai.backup,
+        note: `${noteParts} Linked to ${ai.category} rule.`,
+        linkedCategory: ai.category
+      };
+      saveLocalOverride({
+        "Merchant Name": proposal.merchantName,
+        "Keywords / Aliases": proposal.keywords,
+        "Best Card": proposal.bestCard,
+        "Effective Rate": proposal.rate,
+        "Backup Card": proposal.backupCard,
+        "MCC / Category Note": proposal.note,
+        "Linked Category": proposal.linkedCategory
+      });
+      const box = document.getElementById("resultBox");
+      try {
+        const res = await submitRuleToApi(proposal);
+        const msg = res?.persisted === false
+          ? `Seed mode: saved "${proposal.merchantName}" → ${proposal.linkedCategory} locally.`
+          : `Saved "${proposal.merchantName}" linked to ${proposal.linkedCategory}. Future lookups are instant & deterministic.`;
+        box.innerHTML = `<div class="tag">Override Saved ✓</div><div class="card-title">${escapeHtml(proposal.merchantName)}</div><div class="row">${escapeHtml(msg)}</div>`;
+        if (res?.persisted) loadAppData(true);
+      } catch (err) {
+        box.innerHTML = `<div class="tag">Saved Locally (Offline)</div><div class="card-title">${escapeHtml(proposal.merchantName)}</div><div class="row">Could not save to Google Sheet (${escapeHtml(err?.message || "error")}). Local override is active.</div>`;
+      }
     }
 
     function renderResult(item) {
@@ -1463,15 +1654,42 @@
       const categoryBadge = item.inferredCategory
         ? `<div class="inferred-pill ${item.isFallback ? "fallback" : ""}">Category: ${escapeHtml(item.inferredCategory)}</div>`
         : "";
+      let aiHtml = "";
+      if (item.aiLoading) {
+        aiHtml = `<div class="ai-box">🔍 Checking what kind of merchant <strong>${escapeHtml(rawQuery)}</strong> is via Google Search...</div>`;
+      } else if (item.ai) {
+        const confLevel = String(item.ai.confidenceLevel || "Medium").toLowerCase();
+        const links = (item.ai.sources || [])
+          .map((s) => {
+            const safe = safeExternalUrl(s?.url);
+            return safe ? `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.title || "Source")} ↗</a>` : "";
+          })
+          .filter(Boolean)
+          .join("");
+        aiHtml = `
+          <div class="ai-pill">🤖 ${escapeHtml(item.ai.usedSearch ? "Non-deterministic • Google Search" : "Non-deterministic • Model Estimate")}</div>
+          <span class="confidence-pill ${escapeHtml(confLevel)}">${escapeHtml(item.ai.confidenceLevel)} confidence (${escapeHtml(item.ai.confidence)}%)</span>
+          <div class="ai-box">
+            <div>${escapeHtml(item.ai.rationale || "")}</div>
+            ${item.ai.mccGuess && item.ai.mccGuess !== "Unknown" ? `<div class="muted-note" style="color:#5b21b6;"><strong>Likely MCC:</strong> ${escapeHtml(item.ai.mccGuess)}</div>` : ""}
+            ${links ? `<div class="source-links">${links}</div>` : ""}
+          </div>
+        `;
+      }
+      const saveOverrideBtn = item.ai
+        ? `<button class="btn-action primary" ${!isOnline ? "disabled" : ""} onclick="saveAiAssessmentOverride()">💾 Save as Override</button>`
+        : "";
       document.getElementById("resultBox").innerHTML = `
         <div class="tag">Best Card • ${escapeHtml(item.source)}</div>
         ${categoryBadge}
+        ${aiHtml}
         <div class="card-title">${escapeHtml(item.bestCard)}</div>
         <div class="earn-line">${escapeHtml(item.rate || "")}${item.holder ? " • " + escapeHtml(item.holder) : ""}</div>
         ${item.backup ? `<div class="row"><strong>Runner-up:</strong> ${escapeHtml(item.backup)}</div>` : ""}
         ${item.notes ? `<div class="row">${escapeHtml(item.notes)}</div>` : ""}
         ${item.watchOut ? `<div class="warn"><strong>Watch-out:</strong> ${escapeHtml(item.watchOut)}</div>` : ""}
         <div class="action-row">
+          ${saveOverrideBtn}
           <button class="btn-action" onclick="openFixMeForm()">🔧 Fix Me</button>
         </div>
         <div id="fixMePanel"></div>
@@ -1521,14 +1739,19 @@
       if (!feedback || !lastLookupContext || !panel) return;
 
       const ctx = lastLookupContext;
-      // Check if the user gave a direct merchant override (e.g. "is a restaurant" or "Use OnePay")
-      let candidateRule = parseExceptionRule(feedback);
-      if (!candidateRule && ctx.query) {
-        if (/^(?:is|codes\s+as|should\s+be|should\s+use)\b/i.test(feedback)) {
-          candidateRule = parseExceptionRule(`${ctx.query} ${feedback}`);
-        } else if (/^(?:always\s+)?use\s+/i.test(feedback) && !/\b(?:at|for|on)\b/i.test(feedback)) {
-          candidateRule = parseExceptionRule(`${feedback} at ${ctx.query}`);
-        }
+      // Strip Fix Me quick-hint prefixes so "Wrong category — this is a grocery store" binds to ctx.query
+      const cleanedFeedback = feedback
+        .replace(/^(?:wrong\s+category\s*[—–\-:]\s*)/i, "")
+        .replace(/^this\s+/i, "")
+        .trim();
+      let candidateRule = null;
+      if (ctx.query && /^(?:is|codes\s+as|counts\s+as|should\s+be|should\s+use)\b/i.test(cleanedFeedback)) {
+        candidateRule = parseExceptionRule(`${ctx.query} ${cleanedFeedback}`);
+      } else if (ctx.query && /^(?:always\s+)?use\s+/i.test(cleanedFeedback) && !/\b(?:at|for|on)\b/i.test(cleanedFeedback)) {
+        candidateRule = parseExceptionRule(`${cleanedFeedback} at ${ctx.query}`);
+      }
+      if (!candidateRule) {
+        candidateRule = parseExceptionRule(cleanedFeedback) || parseExceptionRule(feedback);
       }
       if (candidateRule && candidateRule.resolved && candidateRule.bestCard) {
         saveLocalOverride({
@@ -1537,7 +1760,8 @@
           "Best Card": candidateRule.bestCard,
           "Effective Rate": candidateRule.rate,
           "Backup Card": candidateRule.backupCard,
-          "MCC / Category Note": candidateRule.note
+          "MCC / Category Note": candidateRule.note,
+          "Linked Category": candidateRule.linkedCategory || ""
         });
       }
 
@@ -1556,7 +1780,8 @@
           bestCard: candidateRule.bestCard,
           rate: candidateRule.rate,
           backupCard: candidateRule.backupCard,
-          note: candidateRule.note
+          note: candidateRule.note,
+          linkedCategory: candidateRule.linkedCategory || ""
         } : null
       });
 
@@ -1574,7 +1799,8 @@
               bestCard: candidateRule.bestCard,
               effectiveRate: candidateRule.rate,
               backupCard: candidateRule.backupCard,
-              note: candidateRule.note
+              note: candidateRule.note,
+              linkedCategory: candidateRule.linkedCategory || ""
             } : null
           })
         });
@@ -1611,7 +1837,7 @@
       const filtered = DB.cards.filter(c => {
         if (walletFilter === "Mark" || walletFilter === "Yael") {
           if ((c["Cardholder"] || "").trim() !== walletFilter) return false;
-        } else if (walletFilter === "COSTCO") {
+        } else if (walletFilter === "VISA" || walletFilter === "COSTCO") {
           const net = (c["Network"] || "").toLowerCase();
           if (net !== "visa") return false;
         } else if (walletFilter === "NOFTF") {
@@ -1674,17 +1900,19 @@
       const items = DB.auditFindings || [];
       const lastAudited = items[0]?.["Audited At"] || "";
 
-      const filtered = items.filter(a => {
-        const st = (a["Status"] || "").toLowerCase();
-        if (auditFilter === "WRONG") return st === "wrong card";
-        if (auditFilter === "REVIEW") return st === "review";
-        if (auditFilter === "BACKUP") return st === "backup ok";
-        return true;
-      });
+      const filtered = items
+        .map((a, idx) => ({ a, idx }))
+        .filter(({ a }) => {
+          const st = (a["Status"] || "").toLowerCase();
+          if (auditFilter === "WRONG") return isActionableWrongCard(a);
+          if (auditFilter === "REVIEW") return st === "review";
+          if (auditFilter === "BACKUP") return st === "backup ok";
+          return true;
+        });
 
-      const totalMissed = filtered.reduce((sum, a) => {
-        const num = parseFloat(String(a["Missed Cash Back"] || "0").replace(/[^0-9.-]/g, ""));
-        return sum + (Number.isFinite(num) ? num : 0);
+      const totalMissed = filtered.reduce((sum, { a }) => {
+        if ((a["Status"] || "").toLowerCase() === "dismissed") return sum;
+        return sum + parseMissedAmount(a["Missed Cash Back"]);
       }, 0);
       const missedText = totalMissed > 0 ? ` • Missed: $${totalMissed.toFixed(2)}` : "";
       const lastText = lastAudited ? ` • Last audited ${lastAudited}` : "";
@@ -1695,14 +1923,22 @@
         return;
       }
 
-      listEl.innerHTML = filtered.map(a => {
+      listEl.innerHTML = filtered.map(({ a, idx }) => {
         const st = (a["Status"] || "OK");
         const stLower = st.toLowerCase();
-        const pillClass = stLower === "wrong card" ? "wrong" : stLower === "review" ? "review" : stLower === "backup ok" ? "backup" : "ok";
+        const pillClass = stLower === "wrong card" ? "wrong" : stLower === "review" ? "review" : stLower === "backup ok" ? "backup" : stLower === "dismissed" ? "dismissed" : "ok";
         const missedRaw = a["Missed Cash Back"] || "";
-        const missedNum = parseFloat(String(missedRaw).replace(/[^0-9.-]/g, ""));
-        const showMissed = stLower === "wrong card" || (Number.isFinite(missedNum) && missedNum > 0);
-        const missedDisplay = Number.isFinite(missedNum) ? `$${missedNum.toFixed(2)}` : missedRaw;
+        const missedNum = parseMissedAmount(missedRaw);
+        const showMissed = stLower !== "dismissed" && (stLower === "wrong card" || missedNum > 0);
+        const missedDisplay = `$${missedNum.toFixed(2)}`;
+        const canTeach = stLower === "review" || stLower === "wrong card";
+        const canDismiss = stLower === "review" || stLower === "wrong card" || stLower === "backup ok";
+        const actions = (canTeach || canDismiss)
+          ? `<div class="action-row">
+              ${canTeach ? `<button class="btn-action" onclick="prefillTeachMerchant('${escapeHtml(a["Merchant"]).replace(/'/g, "\\'")}')">✏️ Teach Rule for ${escapeHtml(a["Merchant"])}</button>` : ""}
+              ${canDismiss ? `<button class="btn-action" ${!isOnline ? "disabled" : ""} onclick="dismissAuditItem(${idx})">✕ Dismiss</button>` : ""}
+            </div>`
+          : "";
         return `
           <div class="wallet-card">
             <div class="audit-top">
@@ -1719,10 +1955,43 @@
             <div class="row"><strong>Best:</strong> ${escapeHtml(a["Recommended Card"])}${a["Recommended Rate"] ? ` (${escapeHtml(a["Recommended Rate"])})` : ""}</div>
             ${showMissed ? `<div class="missed-line ${stLower === "wrong card" ? "" : "muted"}">Cash back difference: ${escapeHtml(missedDisplay)}</div>` : ""}
             ${a["Notes"] ? `<div class="muted-note">${escapeHtml(a["Notes"])}</div>` : ""}
-            ${(stLower === "review" || stLower === "wrong card") ? `<div class="action-row"><button class="btn-action" onclick="prefillTeachMerchant('${escapeHtml(a["Merchant"]).replace(/'/g, "\\'")}')">✏️ Teach Rule for ${escapeHtml(a["Merchant"])}</button></div>` : ""}
+            ${actions}
           </div>
         `;
       }).join("") || '<div class="wallet-card"><div class="row">No audited charges match this filter.</div></div>';
+    }
+
+    async function dismissAuditItem(idx) {
+      const item = (DB.auditFindings || [])[idx];
+      if (!item || !isOnline) return;
+      try {
+        const res = await fetchJsonWithTimeout("/api/audit/dismiss", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            date: item["Date"] || "",
+            amount: item["Amount"] || "",
+            merchant: item["Merchant"] || "",
+            cardUsed: item["Card Used"] || ""
+          })
+        });
+        if (res.status === 401) {
+          clearSensitiveCache();
+          showAuthView("Session expired. Please sign in again.");
+          return;
+        }
+        if (!res.ok) {
+          document.getElementById("auditSummary").textContent = `Dismiss failed: ${res.data?.error || `HTTP ${res.status}`}`;
+          return;
+        }
+        item["Status"] = "Dismissed";
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(DB)); } catch (e) {}
+        updateCardCount();
+        renderAudit();
+      } catch (err) {
+        const summary = document.getElementById("auditSummary");
+        if (summary) summary.textContent = `Network error: ${err?.message || "try again"}`;
+      }
     }
 
     function setUpdatesFilter(filter, btnEl) {

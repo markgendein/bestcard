@@ -8,9 +8,9 @@ Household credit card rewards lookup, SimpleFIN transaction auditor, and card-be
 
 ## Features
 
-- **Quick Lookup:** Voice or text lookup with smart merchant-to-category inference, active deal date guards, Costco Visa-only rules, soft tie-breaking, and optional spoken readout (**Voice Out**).
-- **Cards Browse & Filter:** Search and filter all household cards (`Mark`, `Yael`, `Costco OK`, `No FTF`, `$0 Fee`).
-- **Audit Tab:** Reviews recent SimpleFIN credit card charges against live rules, flags **Wrong Card** spend with estimated **Missed Cash Back**, and supports one-tap rule teaching.
+- **Quick Lookup:** Instant deterministic lookup (overrides → category rules → merchant clues) with **Linked Category** overrides that automatically track quarterly rotations, **AI-assisted fallback** (`POST /api/classify-merchant` via Gemini Google Search with confidence score, MCC guess, source links, and one-tap **Save as Override**), active deal date guards, soft tie-breaking, and optional spoken readout (**Voice Out**).
+- **Cards Browse & Filter:** Search and filter all household cards (`Mark`, `Yael`, `Visa`, `No FTF`, `$0 Fee`).
+- **Audit Tab:** Reviews recent SimpleFIN credit card charges against live rules, flags actionable **Wrong Card** spend (`> $0.00`) with estimated **Missed Cash Back**, supports one-tap rule teaching, and **`✕ Dismiss`** (persisted across daily syncs).
 - **Updates (`N`) Tab:** Reviews card benefit, earn rate, cap, credit, promo expiry, and quarterly rotating category updates proposed by the scheduled research agent (`scripts/check_card_updates.py`). Shows **Official Issuer** vs. **Non-Issuer Source** badges with clickable links and individual **Accept / Reject** buttons — nothing is ever auto-applied.
 - **Instant Writes:** **Teach Rule**, **`🔧 Fix Me`**, and **Accept / Reject** write straight to Google Sheets via the authenticated Worker API.
 

@@ -192,7 +192,12 @@ describe("Worker API routes", () => {
           "Content-Type": "application/json",
           "X-Requested-With": "fetch",
         },
-        body: JSON.stringify({ merchantName: "Ca Del Sole", bestCard: "Chase Freedom Flex", effectiveRate: "3%" }),
+        body: JSON.stringify({
+          merchantName: "Ca Del Sole",
+          bestCard: "Chase Freedom Flex",
+          effectiveRate: "3%",
+          linkedCategory: "Dining / Restaurants",
+        }),
       }),
       makeEnv(),
       { fetchFn: makeFakeSheetsFetch(state) }
@@ -200,6 +205,7 @@ describe("Worker API routes", () => {
     assert.equal(overrideOk.status, 200);
     assert.equal(state.writes.length, 1);
     assert.ok(state.writes[0].url.includes("valueInputOption=RAW"));
+    assert.ok(decodeURIComponent(state.writes[0].url).includes("A1:G1"));
 
     const fixMeOk = await handleApiRequest(
       new Request("https://bestcard.markgendein.workers.dev/api/fix-me", {
@@ -346,5 +352,128 @@ describe("Worker API routes", () => {
       { fetchFn: makeFakeSheetsFetch(badTabState) }
     );
     assert.equal(badTabRes.status, 400);
+  });
+
+  it("handles POST /api/classify-merchant (503 unconfigured, grounded AI success) and POST /api/audit/dismiss", async () => {
+    const cookie = await makeAuthCookie();
+
+    // 1. 503 when GEMINI_API_KEY is unset
+    const noKeyRes = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/classify-merchant", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ query: "Gelsons", categories: ["Groceries / Supermarkets"] }),
+      }),
+      makeEnv({ GEMINI_API_KEY: "" })
+    );
+    assert.equal(noKeyRes.status, 503);
+
+    // 2. Grounded Gemini response returns confidence, MCC, and source links
+    const fakeGeminiFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      merchantName: "Gelson's Markets",
+                      category: "Groceries / Supermarkets",
+                      mccGuess: "MCC 5411 (Grocery Stores)",
+                      confidence: 95,
+                      rationale: "Gelson's is a Southern California supermarket chain.",
+                      sources: [{ title: "Gelson's", url: "https://www.gelsons.com" }],
+                    }),
+                  },
+                ],
+              },
+              groundingMetadata: {
+                webSearchQueries: ["Gelsons grocery MCC"],
+                groundingChunks: [{ web: { uri: "https://www.gelsons.com", title: "Gelson's" } }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+
+    const aiRes = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/classify-merchant", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ query: "Gelsons", categories: ["Groceries / Supermarkets", "Everywhere Else (Catch-All)"] }),
+      }),
+      makeEnv({ GEMINI_API_KEY: "test-gemini-key" }),
+      { fetchFn: fakeGeminiFetch }
+    );
+    assert.equal(aiRes.status, 200);
+    const aiData = (await aiRes.json()) as {
+      category: string;
+      confidence: number;
+      confidenceLevel: string;
+      usedSearch: boolean;
+      sources: Array<{ url: string }>;
+    };
+    assert.equal(aiData.category, "Groceries / Supermarkets");
+    assert.equal(aiData.confidence, 95);
+    assert.equal(aiData.confidenceLevel, "High");
+    assert.equal(aiData.usedSearch, true);
+    assert.equal(aiData.sources[0].url, "https://www.gelsons.com/");
+
+    // 3. POST /api/audit/dismiss marks Audit_Findings!D2 = Dismissed (idempotent + 404)
+    const state = makeSheetState();
+    const dismissRes = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/audit/dismiss", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ date: "2027-01-01", amount: "$10.00", merchant: "CVS", cardUsed: undefined }),
+      }),
+      makeEnv(),
+      { fetchFn: makeFakeSheetsFetch(state) }
+    );
+    assert.equal(dismissRes.status, 400);
+
+    const auditState = makeSheetState();
+    auditState.audit = [
+      ["Date", "Amount", "Merchant", "Matched Category", "Card Used", "Cardholder", "Recommended Card", "Recommended Rate", "Status", "Missed Cash Back", "Notes", "Audited At"],
+      ["2026-12-27", "$10.00", "Walmart", "Walmart", "Fidelity", "Mark", "OnePay", "5%", "Wrong Card", "$0.30", "", "2026-12-31"],
+    ];
+    const okDismiss = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/audit/dismiss", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ date: "2026-12-27", amount: "$10.00", merchant: "Walmart", cardUsed: "Fidelity" }),
+      }),
+      makeEnv(),
+      { fetchFn: makeFakeSheetsFetch(auditState) }
+    );
+    assert.equal(okDismiss.status, 200);
+    assert.equal(auditState.writes.length, 1);
+    assert.ok(decodeURIComponent(auditState.writes[0].url).includes("'Audit_Findings'!I2"));
+    assert.ok(auditState.writes[0].url.includes("valueInputOption=RAW"));
+
+    auditState.audit[1][8] = "Dismissed";
+    const repeatDismiss = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/audit/dismiss", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ date: "2026-12-27", amount: "$10.00", merchant: "Walmart", cardUsed: "Fidelity" }),
+      }),
+      makeEnv(),
+      { fetchFn: makeFakeSheetsFetch(auditState) }
+    );
+    assert.equal(repeatDismiss.status, 200);
+
+    const missingDismiss = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/audit/dismiss", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json", "X-Requested-With": "fetch" },
+        body: JSON.stringify({ date: "2026-12-27", amount: "$99.00", merchant: "Ghost", cardUsed: "Fidelity" }),
+      }),
+      makeEnv(),
+      { fetchFn: makeFakeSheetsFetch(auditState) }
+    );
+    assert.equal(missingDismiss.status, 404);
   });
 });

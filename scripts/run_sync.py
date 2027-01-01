@@ -95,13 +95,41 @@ def run_sync(
             by_name[row["Merchant Name"].lower().strip()] = row
         db["merchantOverrides"] = list(by_name.values())
 
-    # Step 2: Fetch SimpleFIN transactions and audit against updated rules
+    # Step 2: Preserve previously Dismissed audit items across re-syncs
+    dismissed_keys: set[tuple[str, str, str, str]] = set()
+    try:
+        existing_audit_rows = client.read_range(spreadsheet_id, "Audit_Findings!A1:L500")
+        for existing in sc.matrix_to_dicts(existing_audit_rows):
+            if (existing.get("Status") or "").strip().lower() == "dismissed":
+                dismissed_keys.add(
+                    (
+                        (existing.get("Date") or "").strip().lower(),
+                        (existing.get("Amount") or "").strip().lower(),
+                        (existing.get("Merchant") or "").strip().lower(),
+                        (existing.get("Card Used") or "").strip().lower(),
+                    )
+                )
+    except Exception:
+        dismissed_keys = set()
+
+    # Step 3: Fetch SimpleFIN transactions and audit against updated rules
     payload = (
         simplefin_payload
         if simplefin_payload is not None
         else audit.fetch_simplefin_accounts(simplefin_access_url, days=days)
     )
     findings = audit.audit_accounts(payload, db, clues)
+    if dismissed_keys:
+        for f in findings:
+            fkey = (
+                (f.get("Date") or "").strip().lower(),
+                (f.get("Amount") or "").strip().lower(),
+                (f.get("Merchant") or "").strip().lower(),
+                (f.get("Card Used") or "").strip().lower(),
+            )
+            if fkey in dismissed_keys:
+                f["Status"] = "Dismissed"
+                f["Missed Cash Back"] = "$0.00"
     audit_ops = audit.build_gsheets_batch(findings)
     if not dry_run:
         client.apply_batch(spreadsheet_id, audit_ops)

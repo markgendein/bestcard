@@ -575,6 +575,19 @@ def recommend_for_merchant(
             else:
                 matched = term in query
             if matched:
+                linked_cat = (m.get("Linked Category") or "").strip()
+                if linked_cat:
+                    linked_rule = find_category_rule(db, linked_cat)
+                    if linked_rule:
+                        cat_label = linked_rule.get("Category", linked_cat)
+                        active = _resolve_rule_for_date(db, linked_rule, "Merchant Override", cat_label, as_of)
+                        own_note = (m.get("MCC / Category Note") or "").strip()
+                        base_note = active.get("notes", "")
+                        notes = f"{own_note} {base_note}".strip() if own_note and own_note not in base_note else (own_note or base_note)
+                        active["notes"] = notes
+                        if not active.get("backupCard"):
+                            active["backupCard"] = m.get("Backup Card", "")
+                        return active
                 best_card = m.get("Best Card", "")
                 rate = m.get("Effective Rate", "")
                 backup = m.get("Backup Card", "")
@@ -874,6 +887,10 @@ def audit_accounts(
             elif card_used.lower().strip() not in known_cards:
                 status = "Review"
                 note = f"'{card_used}' is not in Cards tab yet; recommended {rec['bestCard']} ({rec['rate']}){rate_summary}."
+            elif best_pct is None:
+                status = "Review"
+                missed_dollars = 0.0
+                note = f"Unable to verify earn rate difference against {rec['bestCard']} ({rec['rate'] or 'no rate specified'}); review manually."
             elif rec["source"] == "Catch-All Default":
                 status = "Review"
                 note = f"Uncategorized merchant — if general spend, use {rec['bestCard']} ({rec['rate']}){rate_summary}; add to Merchant_Overrides if bonus category."
@@ -898,8 +915,8 @@ def audit_accounts(
                 }
             )
 
-    # Sort newest date first, then Wrong Card before Backup/OK on the same date
-    status_rank = {"Wrong Card": 0, "Review": 1, "Backup OK": 2, "OK (Offer)": 3, "OK": 4}
+    # Sort newest date first, then Wrong Card before Backup/OK/Dismissed on the same date
+    status_rank = {"Wrong Card": 0, "Review": 1, "Backup OK": 2, "OK (Offer)": 3, "OK (Tie)": 3, "OK": 4, "Dismissed": 5}
     findings.sort(
         key=lambda r: (r["Date"], -status_rank.get(r["Status"], 9)),
         reverse=True,

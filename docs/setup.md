@@ -28,6 +28,7 @@ npm run dev                   # starts Wrangler dev server at http://localhost:8
 | `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth 2.0 Web Client Secret |
 | `AUTH_SESSION_SECRET` | Random 32-byte hex string (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
 | `ALLOWED_EMAILS` | Comma-separated household Google emails (e.g. Mark & Yael) |
+| `GEMINI_API_KEY` | Gemini API key (enables `POST /api/classify-merchant` AI fallback on Quick Lookup) |
 
 ### Google Cloud Console OAuth Redirect URIs
 Add both URIs to your OAuth 2.0 Web Client (Authorized redirect URIs):
@@ -38,7 +39,7 @@ Add both URIs to your OAuth 2.0 Web Client (Authorized redirect URIs):
 
 ```bash
 npx wrangler login                      # one-time per machine
-npx wrangler secret bulk .dev.vars      # uploads all 7 encrypted secrets
+npx wrangler secret bulk .dev.vars      # uploads all 8 encrypted secrets
 npm run deploy                          # runs tsc --noEmit && wrangler deploy
 ```
 

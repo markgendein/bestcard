@@ -60,17 +60,32 @@ class TestProcessRuleInbox(unittest.TestCase):
         )
 
         self.assertEqual(ops[0]["op"], "write")
-        self.assertEqual(ops[0]["range"], "Merchant_Overrides!A2:F2")
+        self.assertEqual(ops[0]["range"], "Merchant_Overrides!A2:G2")
         self.assertEqual(ops[0]["data"][0][2], "Fidelity Rewards Visa Signature")
 
         self.assertEqual(ops[1]["op"], "append")
         self.assertEqual(ops[1]["range"], "Merchant_Overrides!A1")
         self.assertEqual(ops[1]["data"][0][0], "Ca Del Sole")
+        self.assertEqual(ops[1]["data"][0][6], "Dining / Restaurants")
 
         self.assertEqual(ops[2]["op"], "write")
         self.assertEqual(ops[2]["range"], "'Form Responses 1'!D2")
         self.assertEqual(ops[2]["data"], [["Processed (2026-12-12)"]])
         self.assertEqual(ops[3]["range"], "'Form Responses 1'!D3")
+
+    def test_fix_me_wrong_category_hint_binds_to_query_not_prefix(self):
+        details = '{"type":"fix_me","query":"Gelson\'s","feedback":"Wrong category — this is a grocery store"}'
+        row = inbox.parse_rule_text(
+            "[FIX ME] Gelson's: Wrong category — this is a grocery store",
+            self.db,
+            self.clues,
+            details_json=details,
+            as_of=Q4_2026_DATE,
+        )
+        self.assertIsNotNone(row)
+        self.assertEqual(row["Merchant Name"], "Gelson's")
+        self.assertEqual(row["Best Card"], "AAA Daily Advantage")
+        self.assertEqual(row["Linked Category"], "Groceries / Supermarkets")
 
 
 if __name__ == "__main__":

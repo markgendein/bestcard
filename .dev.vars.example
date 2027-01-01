@@ -8,3 +8,4 @@ GOOGLE_OAUTH_CLIENT_ID=your-oauth-client-id.apps.googleusercontent.com
 GOOGLE_OAUTH_CLIENT_SECRET=your-oauth-client-secret
 AUTH_SESSION_SECRET=replace-with-64-hex-chars
 ALLOWED_EMAILS=mark@example.com,yael@example.com
+GEMINI_API_KEY=your-gemini-api-key

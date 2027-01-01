@@ -179,6 +179,53 @@ class TestAuditTransactions(unittest.TestCase):
         self.assertEqual(findings[0]["Status"], "OK (Tie)")
         self.assertEqual(findings[0]["Missed Cash Back"], "$0.00")
 
+    def test_linked_category_override_and_missing_rate_never_wrong_card(self):
+        # Gelson's is linked to Groceries / Supermarkets -> resolves live rule dynamically
+        rec = audit.recommend_for_merchant(
+            self.db, self.clues, "Gelson's", "GELSONS MARKET #12", as_of=datetime.date(2027, 1, 1)
+        )
+        self.assertEqual(rec["source"], "Merchant Override")
+        self.assertEqual(rec["category"], "Groceries / Supermarkets")
+        self.assertEqual(rec["bestCard"], "AAA Daily Advantage")
+
+        # Unknown/unparseable rate on override -> Review, never Wrong Card with $0.00
+        custom_db = {
+            "cards": self.db["cards"],
+            "categoryRules": self.db["categoryRules"],
+            "merchantOverrides": [
+                {
+                    "Merchant Name": "Mystery Shop",
+                    "Keywords / Aliases": "mystery shop",
+                    "Best Card": "Discover It",
+                    "Effective Rate": "",
+                    "Backup Card": "",
+                    "MCC / Category Note": "",
+                    "Linked Category": "",
+                }
+            ],
+        }
+        payload = {
+            "accounts": [
+                {
+                    "id": "acc-ccc",
+                    "name": "Citi Custom Cash",
+                    "org": {"name": "Citi", "domain": "citi.com"},
+                    "transactions": [
+                        {
+                            "id": "t-mystery",
+                            "posted": self._ts(2026, 12, 27),
+                            "amount": "-50.00",
+                            "payee": "Mystery Shop",
+                            "description": "MYSTERY SHOP",
+                        }
+                    ],
+                }
+            ]
+        }
+        findings = audit.audit_accounts(payload, custom_db, self.clues, audited_at="2027-01-01 12:00")
+        self.assertEqual(findings[0]["Status"], "Review")
+        self.assertEqual(findings[0]["Missed Cash Back"], "$0.00")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

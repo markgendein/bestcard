@@ -39,6 +39,7 @@ public/                         Static PWA assets served by Cloudflare Workers A
 worker/                         Cloudflare Worker API runtime (TypeScript)
   index.ts                      Router, CSRF/auth guard, X-Request-Id, JSON logging
   lib/http.ts                   fetchWithRetry() + safeExternalUrl()
+  lib/classifyMerchant.ts       Gemini Google Search fallback classifier (confidence + MCC + sources)
   auth/session.ts               HMAC cookies, PKCE, allowlist, tightened CSRF check
   auth/googleOAuth.ts           OAuth 2.0 + PKCE flow, sliding 30-day session renewal
   sheets/googleAuth.ts          RS256 Service Account JWT + isolate-level token cache
@@ -108,8 +109,10 @@ sequenceDiagram
 | `GET` | `/api/auth/callback` | Public | Validates state/PKCE/verified email/allowlist, sets `bc_session` |
 | `POST` | `/api/auth/logout` | Public | Clears `bc_session` cookie |
 | `GET` | `/api/data` | Required | Single `values:batchGet` reading all 5 active tabs |
-| `POST` | `/api/overrides` | Required | Upserts a row in `Merchant_Overrides` (`RAW`) |
+| `POST` | `/api/overrides` | Required | Upserts a row in `Merchant_Overrides` (`A:G`, incl. `Linked Category`, `RAW`) |
 | `POST` | `/api/fix-me` | Required | Logs `[FIX ME]` feedback to `Form Responses 1` (and upserts `suggestedOverride` if provided) |
+| `POST` | `/api/classify-merchant` | Required | Gemini Search-grounded merchant→category fallback (confidence, MCC, source links) |
+| `POST` | `/api/audit/dismiss` | Required | Marks matching `Audit_Findings` row `Dismissed` (`RAW`, idempotent) |
 | `POST` | `/api/updates/:id/decision` | Required | Accepts (`409 VALUE_DRIFT` guard, `RAW` cell write) or rejects a proposal |
 
 ---

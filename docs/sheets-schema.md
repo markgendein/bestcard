@@ -60,6 +60,7 @@ All runtime reads and writes go through the Service Account (`GOOGLE_SERVICE_ACC
 | D | `Effective Rate` |
 | E | `Backup Card` |
 | F | `MCC / Category Note` |
+| G | `Linked Category` (optional — when set, dynamically resolves best card, earn rate, backup, and date window from `Category_Rules`) |
 
 ---
 
@@ -76,7 +77,7 @@ All runtime reads and writes go through the Service Account (`GOOGLE_SERVICE_ACC
 | F | `Cardholder` |
 | G | `Recommended Card` |
 | H | `Recommended Rate` |
-| I | `Status` (`OK`, `OK (Offer)`, `OK (Tie)`, `Backup OK`, `Review`, `Wrong Card`) |
+| I | `Status` (`OK`, `OK (Offer)`, `OK (Tie)`, `Backup OK`, `Review`, `Wrong Card`, `Dismissed`) |
 | J | `Missed Cash Back` |
 | K | `Notes` |
 | L | `Audited At` |

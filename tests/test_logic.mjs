@@ -219,18 +219,28 @@ test("cleanSpokenPhrase strips conversational prefixes and trailing punctuation"
   assert.equal(context.cleanSpokenPhrase("paying at Valencia Car Wash."), "Valencia Car Wash");
 });
 
-test("Merchant Overrides take precedence for Costco and Valencia Car Wash", () => {
+test("Merchant Overrides take precedence for Sam's Club, Valencia Car Wash, and Linked Category Gelson's", () => {
   const { context, elements } = loadAppContext();
 
-  context.quickQuery("Costco");
+  context.quickQuery("Sam's Club");
   let html = elements.get("resultBox").innerHTML;
   assert.match(html, /Merchant Override/);
-  assert.match(html, /AAA Daily Advantage/);
+  assert.match(html, /Sam's Club Mastercard/);
 
   context.quickQuery("Valencia Car Wash");
   html = elements.get("resultBox").innerHTML;
   assert.match(html, /Merchant Override/);
   assert.match(html, /OnePay CashRewards Card/);
+
+  context.quickQuery("Gelson's");
+  html = elements.get("resultBox").innerHTML;
+  assert.match(html, /Merchant Override • Linked/);
+  assert.match(html, /Groceries \/ Supermarkets/);
+  assert.match(html, /AAA Daily Advantage/);
+
+  // Short alias word-boundary guard: 'bp' does not match 'webpages'
+  assert.equal(context.matchesOverrideTerm("webpages", "bp"), false);
+  assert.equal(context.matchesOverrideTerm("bp gas", "bp"), true);
 });
 
 test("Direct Category Rules resolve core spend categories", () => {
@@ -304,7 +314,7 @@ test("All Cards tab, filter pills, and text search filter 13 household cards", (
   context.setWalletFilter("Mark", filterPills[1]);
   assert.equal(elements.get("walletSummary").textContent, "Showing 11 of 13 household cards");
 
-  context.setWalletFilter("COSTCO", filterPills[3]);
+  context.setWalletFilter("VISA", filterPills[3]);
   assert.equal(elements.get("walletSummary").textContent, "Showing 6 of 13 household cards");
 
   context.setWalletFilter("NOFTF", filterPills[4]);
@@ -438,10 +448,10 @@ test("Teach Exception parses natural language, posts to /api/overrides, and pers
   assert.equal(body.bestCard, "Chase Freedom Flex");
   assert.match(elements.get("resultBox").innerHTML, /Exception Saved/);
 
-  // Subsequent lookup for "Ca Del Sole" resolves immediately via local override
+  // Subsequent lookup for "Ca Del Sole" resolves immediately via local linked override
   context.quickQuery("Ca Del Sole");
   const lookupHtml = elements.get("resultBox").innerHTML;
-  assert.match(lookupHtml, /Merchant Override \(Local\)/);
+  assert.match(lookupHtml, /Merchant Override \(Local • Linked\)/);
   assert.match(lookupHtml, /Chase Freedom Flex/);
 
   // Explicit card rule: "Use AAA Daily Advantage at Local Market"
@@ -544,24 +554,117 @@ test("Fix Me button submits structured feedback to /api/fix-me and supports both
   // Case 1: Matching-logic feedback (not an override)
   elements.get("fixMeInput").value = "US Postal Service should not match streaming";
   await context.submitFixMeFeedback();
-  assert.equal(fetchCalls[0].url, "/api/fix-me");
-  const body1 = JSON.parse(fetchCalls[0].opts.body);
+  const fixMeCall1 = fetchCalls.find((c) => c.url === "/api/fix-me");
+  assert.ok(fixMeCall1);
+  const body1 = JSON.parse(fixMeCall1.opts.body);
   assert.match(body1.requestLine, /^\[FIX ME\] US Postal Service:/);
   assert.equal(body1.details.type, "fix_me");
   assert.equal(body1.suggestedOverride, null);
   assert.match(elements.get("fixMePanel").innerHTML, /Feedback Sent/);
 
-  // Case 2: Direct override via Fix Me ("is a restaurant")
+  // Case 2: Direct override via Fix Me ("Wrong category — this is a grocery store") binds to query
   context.quickQuery("Bistro Unknown");
   context.openFixMeForm();
-  elements.get("fixMeInput").value = "is a restaurant";
+  elements.get("fixMeInput").value = "Wrong category — this is a restaurant";
   await context.submitFixMeFeedback();
   const fixMeCall2 = fetchCalls.find((c) => c.url === "/api/fix-me" && JSON.parse(c.opts.body).details.query === "Bistro Unknown");
   assert.ok(fixMeCall2);
   const body2 = JSON.parse(fixMeCall2.opts.body);
   assert.equal(body2.suggestedOverride.merchantName, "Bistro Unknown");
   assert.equal(body2.suggestedOverride.bestCard, "Chase Freedom Flex");
+  assert.equal(body2.suggestedOverride.linkedCategory, "Dining / Restaurants");
   assert.ok(storage.has("which_card_local_overrides_v1"));
+});
+
+test("Quick Lookup falls back to AI classification with confidence score, Google Search label, and Save as Override", async () => {
+  const calls = [];
+  const { context, elements } = loadAppContext({
+    fetchImpl: async (url, opts) => {
+      const u = String(url);
+      calls.push({ u, opts });
+      if (u === "/api/classify-merchant") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            merchantName: "Bristol Farms",
+            category: "Groceries / Supermarkets",
+            mccGuess: "MCC 5411 (Grocery Stores)",
+            confidence: 92,
+            confidenceLevel: "High",
+            rationale: "Bristol Farms is a Southern California gourmet grocery chain.",
+            usedSearch: true,
+            sources: [{ title: "Bristol Farms", url: "https://www.bristolfarms.com" }],
+          }),
+        };
+      }
+      if (u === "/api/overrides") {
+        return { ok: true, status: 200, json: async () => ({ ok: true, persisted: true, action: "appended" }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ authenticated: true, mode: "seed", cards: [] }) };
+    },
+  });
+
+  context.quickQuery("Bristol Farms");
+  await new Promise((r) => setTimeout(r, 20));
+  const html = elements.get("resultBox").innerHTML;
+  assert.match(html, /AI Assessment • Google Search/);
+  assert.match(html, /Non-deterministic • Google Search/);
+  assert.match(html, /High confidence \(92%\)/);
+  assert.match(html, /MCC 5411/);
+  assert.match(html, /AAA Daily Advantage/);
+  assert.match(html, /Save as Override/);
+
+  await context.saveAiAssessmentOverride();
+  const saveCall = calls.find((c) => c.u === "/api/overrides");
+  assert.ok(saveCall);
+  const saveBody = JSON.parse(saveCall.opts.body);
+  assert.equal(saveBody.merchantName, "Bristol Farms");
+  assert.equal(saveBody.linkedCategory, "Groceries / Supermarkets");
+});
+
+test("Audit tab hides $0.00 Wrong Card rows and dismissAuditItem persists via /api/audit/dismiss", async () => {
+  const { context, elements } = loadAppContext({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.startsWith("/api/auth/session")) {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, authEnabled: true }) };
+      }
+      if (u.startsWith("/api/data")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            mode: "sheets",
+            cards: [{ "Card Name": "Fidelity Rewards Visa Signature", Cardholder: "Mark", Network: "Visa" }],
+            categoryRules: [],
+            merchantOverrides: [],
+            proposedUpdates: [],
+            auditFindings: [
+              { Date: "2026-12-27", Amount: "$180.68", Merchant: "Lowe's", "Card Used": "Citi Custom Cash", Status: "Wrong Card", "Missed Cash Back": "$0.00" },
+              { Date: "2026-12-27", Amount: "$12.05", Merchant: "Walmart", "Card Used": "Fidelity", Status: "Wrong Card", "Missed Cash Back": "$0.36" },
+            ],
+          }),
+        };
+      }
+      if (u === "/api/audit/dismiss") {
+        return { ok: true, status: 200, json: async () => ({ ok: true, persisted: true }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+
+  await context.loadAppData();
+  // Only Walmart ($0.36) counts as actionable Wrong Card; Lowe's ($0.00) is hidden
+  assert.equal(elements.get("auditCount").textContent, "1");
+  context.switchTab("audit");
+  assert.match(elements.get("auditList").innerHTML, /Walmart/);
+  assert.doesNotMatch(elements.get("auditList").innerHTML, /Lowe's/);
+  assert.match(elements.get("auditList").innerHTML, /Dismiss/);
+
+  await context.dismissAuditItem(1);
+  assert.equal(elements.get("auditCount").textContent, "0");
 });
 
 test("Updates tab renders Official Issuer vs Non-Issuer warnings, filters unsafe URLs, and handles Accept/Reject/VALUE_DRIFT", async () => {

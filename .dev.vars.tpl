@@ -7,3 +7,4 @@ GOOGLE_OAUTH_CLIENT_ID={{ op://Projects/bestcard/GOOGLE_OAUTH_CLIENT_ID }}
 GOOGLE_OAUTH_CLIENT_SECRET={{ op://Projects/bestcard/GOOGLE_OAUTH_CLIENT_SECRET }}
 AUTH_SESSION_SECRET={{ op://Projects/bestcard/AUTH_SESSION_SECRET }}
 ALLOWED_EMAILS={{ op://Projects/bestcard/ALLOWED_EMAILS }}
+GEMINI_API_KEY={{ op://Projects/bestcard/GEMINI_API_KEY }}

@@ -39,6 +39,9 @@ Tracks completed hardening from the Cloudflare Worker migration & reliability re
 ### Test Suite
 - Added native `node:test` Worker suite (`tests/worker/auth.test.ts`, `tests/worker/api.test.ts`) so Worker tests run without native Rollup addons blocked by Windows ARM64 Application Control, and Python card-updates suite (`tests/test_card_updates.py`).
 - Fixed date-sensitive test flakes in `tests/test_rule_inbox.py` (pinned `as_of=datetime.date(2026, 12, 10)`) and `tests/test_logic.mjs` (pinned Q4 2026 inference snapshot test).
+- **Merchant Overrides overhaul & `Linked Category`:** Cleaned live `Merchant_Overrides` (removed `Costco`, `Costco Gas`, and accidental `Wrong category — this` Fix Me row; added `Gelson's`; split `Uber` vs `Uber Eats`; updated `Mammoth Mountain` MCC 7999 + Bars & Eateries note and `Instacart` MCC 5411 link), added word-bounded short alias matching (`<= 3` chars), and fixed the `Fix Me` `"Wrong category — this"` parser bug.
+- **Deterministic-first AI lookup fallback (`POST /api/classify-merchant`):** Falls back to Gemini (`gemini-3.1-flash-lite`) with Google Search grounding only when local deterministic rules miss, clearly displaying confidence score, MCC guess, sources, and one-tap **Save as Override** (linked to `Category_Rules`).
+- **Audit `$0.00` Wrong Card fix & persistent `✕ Dismiss`:** Routes unknown/unparseable earn rates to `Review` instead of `$0.00 Wrong Card`, hides `$0.00` Wrong Card rows in the UI, and persists `Dismissed` status across daily `run_sync.py` runs via `POST /api/audit/dismiss`.
 
 ---
 
@@ -61,3 +64,10 @@ Tracks completed hardening from the Cloudflare Worker migration & reliability re
 - [ ] **Strict CSP cleanup:** Remove `'unsafe-inline'` from `public/_headers` `script-src`/`style-src` if the frontend is ever split into external `.js`/`.css` files or bundled via Vite.
 - [ ] **In-app undo / revert for `Applied` proposals:** Add a one-tap "Revert to Previous Value" action on `Applied` rows using `Current Value` (checked via the same drift guard).
 - [ ] **Full `bestcard-sync` script parity test:** Add a CI check verifying `scripts/github-actions-template/*.yml` matches `bestcard-sync/.github/workflows/*.yml`.
+
+---
+
+## Feature Backlog
+
+- [ ] **Use SimpleFIN transaction data to improve merchant coding & rule creation:** Explore using historical SimpleFIN descriptions, categories, payees, and patterns from transaction audits to automatically suggest/refine `Merchant_Overrides` and `Linked Category` mappings (complementing manual **Teach Rule** and **`🔧 Fix Me`** feedback).
+

@@ -48,12 +48,15 @@ Fast, low-friction household credit card rewards lookup, transaction audit, and 
    - `public/sw.js` (`which-card-shell-v2`) excludes `/api/*` and refuses to cache redirected/cross-origin responses.
    - Python scripts use `scripts/http_retry.py` (`[http]` timing/retry logs) and `[updates]` summary logs.
 
-5. **Lookup Engine & Audit Rules**
-   - Lookup precedence: **Merchant Overrides** (local + Sheet) → **Category Rules** → **Smart Merchant-to-Category Inference** → **Catch-All Default**.
+5. **Lookup Engine, Linked Overrides & Audit Rules**
+   - Lookup precedence: **Merchant Overrides** (local + Sheet, word-bounded short aliases ≤3 chars) → **Category Rules** → **Smart Merchant-to-Category Inference** → **AI-Assisted Fallback (`POST /api/classify-merchant` via Gemini Google Search)** → **Catch-All Default**.
+   - **Category-linked overrides (`Merchant_Overrides!G`, `Linked Category`):** pure-category merchants (`Trader Joe's`, `Gelson's`, `Instacart`, `Uber Eats`, `Netflix`, `Home Depot`, `Lowe's`, `Mammoth Mountain`, etc.) dynamically resolve against `Category_Rules` so quarterly changes apply automatically.
+   - AI fallback results are visibly labeled **Non-deterministic • Google Search** with a confidence score (0–100%), likely MCC, source links, and a one-tap **`Save as Override`** button. The AI only classifies the merchant→category; deterministic `Category_Rules` still pick the card.
    - `normalizeMatchText` strips curly/straight apostrophes and diacritics; whole-word matching + stopwords prevent false positives like `US Postal Service` → `Streaming Services`.
    - Date-window guards (`getDealStatus` / `resolveActiveRuleCard` / `is_deal_active`) hide future quarterly deals and flip expired promos automatically.
    - Soft tie-breaking via `Preference` column (`Cards!P`, lower = preferred: Fidelity Rewards Visa Signature = 1, Citi Double Cash = 2).
-   - **Costco OK** = **Visa only** in U.S. warehouses and gas pumps.
+   - **Audit:** `best_pct is None` routes to `Review` (never `$0.00 Wrong Card`); `✕ Dismiss` marks `Audit_Findings` rows `Dismissed` via `POST /api/audit/dismiss` and `run_sync.py` preserves `Dismissed` status across daily re-syncs.
+   - Household is primarily **Sam's Club** (quick-lookup pill replaced `Costco`, Cards filter uses `Visa`).
 
 ---
 

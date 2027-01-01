@@ -7,6 +7,7 @@ import {
   type GoogleAuthConfig,
 } from "./auth/googleOAuth.ts";
 import { isSameOriginRequest } from "./auth/session.ts";
+import { classifyMerchantWithGemini } from "./lib/classifyMerchant.ts";
 import {
   GoogleSheetsClient,
   type MerchantOverrideInput,
@@ -21,6 +22,7 @@ export interface OptionalSecrets {
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
   AUTH_SESSION_SECRET?: string;
   ALLOWED_EMAILS?: string;
+  GEMINI_API_KEY?: string;
 }
 
 export type WorkerEnv = Env & OptionalSecrets;
@@ -32,6 +34,19 @@ interface CreateOverridePayload {
   effectiveRate?: string;
   backupCard?: string;
   note?: string;
+  linkedCategory?: string;
+}
+
+interface ClassifyMerchantPayload {
+  query?: string;
+  categories?: string[];
+}
+
+interface DismissAuditPayload {
+  date?: string;
+  amount?: string;
+  merchant?: string;
+  cardUsed?: string;
 }
 
 interface CreateFixMePayload {
@@ -128,6 +143,7 @@ function validateOverrideInput(
       effectiveRate: typeof raw?.effectiveRate === "string" ? raw.effectiveRate.trim() : "",
       backupCard: typeof raw?.backupCard === "string" ? raw.backupCard.trim() : "",
       note: typeof raw?.note === "string" ? raw.note.trim() : "",
+      linkedCategory: typeof raw?.linkedCategory === "string" ? raw.linkedCategory.trim() : "",
     },
   };
 }
@@ -399,6 +415,117 @@ export async function handleApiRequest(
           overrideAction: overrideResult?.action ?? null,
         })
       );
+    }
+
+    // POST /api/classify-merchant
+    if (pathname === "/api/classify-merchant" && request.method === "POST") {
+      let body: ClassifyMerchantPayload;
+      try {
+        body = (await request.json()) as ClassifyMerchantPayload;
+      } catch {
+        return finalize(jsonResponse({ error: "Invalid JSON body." }, 400));
+      }
+
+      const query = typeof body?.query === "string" ? body.query.trim() : "";
+      if (!query || query.length > 120) {
+        return finalize(
+          jsonResponse({ error: "query (1-120 chars) is required." }, 400)
+        );
+      }
+
+      const geminiKey = env.GEMINI_API_KEY?.trim() || "";
+      if (!geminiKey) {
+        return finalize(
+          jsonResponse(
+            {
+              error: "AI merchant classification is not configured.",
+              code: "AI_NOT_CONFIGURED",
+            },
+            503
+          )
+        );
+      }
+
+      let categories = Array.isArray(body.categories)
+        ? body.categories
+            .map((c) => (typeof c === "string" ? c.trim() : ""))
+            .filter(Boolean)
+        : [];
+      if (!categories.length && sheetsClient) {
+        const snapshot = await sheetsClient.readSnapshot();
+        categories = snapshot.categoryRules
+          .map((r) => r["Category"] || "")
+          .filter(Boolean);
+      }
+
+      const classifyStart = Date.now();
+      const result = await classifyMerchantWithGemini(query, categories, geminiKey, {
+        requestId,
+        fetchFn: options.fetchFn,
+      });
+      console.log(
+        JSON.stringify({
+          event: "merchant_classify",
+          requestId,
+          query,
+          category: result.category,
+          confidence: result.confidence,
+          usedSearch: result.usedSearch,
+          model: result.model,
+          durationMs: Date.now() - classifyStart,
+        })
+      );
+      return finalize(jsonResponse({ ok: true, ...result }));
+    }
+
+    // POST /api/audit/dismiss
+    if (pathname === "/api/audit/dismiss" && request.method === "POST") {
+      let body: DismissAuditPayload;
+      try {
+        body = (await request.json()) as DismissAuditPayload;
+      } catch {
+        return finalize(jsonResponse({ error: "Invalid JSON body." }, 400));
+      }
+
+      const date = typeof body?.date === "string" ? body.date.trim() : "";
+      const amount = typeof body?.amount === "string" ? body.amount.trim() : "";
+      const merchant = typeof body?.merchant === "string" ? body.merchant.trim() : "";
+      const cardUsed = typeof body?.cardUsed === "string" ? body.cardUsed.trim() : "";
+      if (!date || !amount || !merchant || !cardUsed) {
+        return finalize(
+          jsonResponse(
+            { error: "date, amount, merchant, and cardUsed are required." },
+            400
+          )
+        );
+      }
+
+      if (!sheetsClient) {
+        if (authState.devBypass) {
+          return finalize(
+            jsonResponse({ ok: true, persisted: false, mode: "seed" })
+          );
+        }
+        return finalize(
+          jsonResponse(
+            { error: "Google Sheets credentials are not configured.", code: "SHEETS_NOT_CONFIGURED" },
+            503
+          )
+        );
+      }
+
+      const result = await sheetsClient.dismissAuditFinding({
+        date,
+        amount,
+        merchant,
+        cardUsed,
+      });
+      if (!result.ok) {
+        return finalize(
+          jsonResponse({ ok: false, code: result.code, error: result.error }, result.httpStatus)
+        );
+      }
+      return finalize(jsonResponse({ ...result, persisted: true }));
     }
 
     // POST /api/updates/:id/decision

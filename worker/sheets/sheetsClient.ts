@@ -8,6 +8,7 @@ export const OVERRIDE_HEADERS = [
   "Effective Rate",
   "Backup Card",
   "MCC / Category Note",
+  "Linked Category",
 ] as const;
 
 export const PROPOSED_UPDATE_HEADERS = [
@@ -71,6 +72,23 @@ export interface MerchantOverrideInput {
   effectiveRate?: string;
   backupCard?: string;
   note?: string;
+  linkedCategory?: string;
+}
+
+export interface DismissAuditInput {
+  date: string;
+  amount: string;
+  merchant: string;
+  cardUsed: string;
+}
+
+export interface DismissAuditResult {
+  ok: boolean;
+  httpStatus: number;
+  code?: string;
+  error?: string;
+  alreadyDismissed?: boolean;
+  rowNumber?: number;
 }
 
 export interface DecisionResult {
@@ -281,9 +299,18 @@ export class GoogleSheetsClient {
     const effectiveRate = (input.effectiveRate ?? "").trim();
     const backupCard = (input.backupCard ?? "").trim();
     const note = (input.note ?? "").trim();
-    const rowValues = [merchantName, keywords, bestCard, effectiveRate, backupCard, note];
+    const linkedCategory = (input.linkedCategory ?? "").trim();
+    const rowValues = [
+      merchantName,
+      keywords,
+      bestCard,
+      effectiveRate,
+      backupCard,
+      note,
+      linkedCategory,
+    ];
 
-    const rangeAll = `${escapeTabName(this.config.tabOverrides)}!A1:F500`;
+    const rangeAll = `${escapeTabName(this.config.tabOverrides)}!A1:G500`;
     const rows = await this.readRange(rangeAll);
     const targetKey = normalizeKey(merchantName);
     let existingRowNum: number | null = null;
@@ -296,17 +323,92 @@ export class GoogleSheetsClient {
 
     if (existingRowNum !== null) {
       await this.writeRangeRaw(
-        `${escapeTabName(this.config.tabOverrides)}!A${existingRowNum}:F${existingRowNum}`,
+        `${escapeTabName(this.config.tabOverrides)}!A${existingRowNum}:G${existingRowNum}`,
         [rowValues]
       );
       return { action: "updated", rowNumber: existingRowNum };
     }
 
     await this.appendRowsRaw(
-      `${escapeTabName(this.config.tabOverrides)}!A1:F1`,
+      `${escapeTabName(this.config.tabOverrides)}!A1:G1`,
       [rowValues]
     );
     return { action: "appended", rowNumber: Math.max(2, rows.length + 1) };
+  }
+
+  async dismissAuditFinding(input: DismissAuditInput): Promise<DismissAuditResult> {
+    const tab = escapeTabName(this.config.tabAudit);
+    const rows = await this.readRange(`${tab}!A1:L500`);
+    if (rows.length < 2) {
+      return {
+        ok: false,
+        httpStatus: 404,
+        code: "NOT_FOUND",
+        error: "Audit finding not found.",
+      };
+    }
+
+    const headers = rows[0].map((h) => String(h ?? "").trim());
+    const col = (name: string) => headers.indexOf(name);
+    const dateIdx = col("Date");
+    const amountIdx = col("Amount");
+    const merchantIdx = col("Merchant");
+    const cardIdx = col("Card Used");
+    const statusIdx = col("Status");
+    if (dateIdx < 0 || amountIdx < 0 || merchantIdx < 0 || cardIdx < 0 || statusIdx < 0) {
+      return {
+        ok: false,
+        httpStatus: 400,
+        code: "INVALID_SCHEMA",
+        error: "Audit_Findings is missing expected columns.",
+      };
+    }
+
+    const tDate = normalizeKey(input.date);
+    const tAmount = normalizeKey(input.amount);
+    const tMerchant = normalizeKey(input.merchant);
+    const tCard = normalizeKey(input.cardUsed);
+
+    let matchRowIdx = -1;
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i] ?? [];
+      if (
+        normalizeKey(r[dateIdx] ?? "") === tDate &&
+        normalizeKey(r[amountIdx] ?? "") === tAmount &&
+        normalizeKey(r[merchantIdx] ?? "") === tMerchant &&
+        normalizeKey(r[cardIdx] ?? "") === tCard
+      ) {
+        matchRowIdx = i;
+        break;
+      }
+    }
+
+    if (matchRowIdx === -1) {
+      return {
+        ok: false,
+        httpStatus: 404,
+        code: "NOT_FOUND",
+        error: "Audit finding not found.",
+      };
+    }
+
+    const sheetRowNum = matchRowIdx + 1;
+    const curStatus = String(rows[matchRowIdx]?.[statusIdx] ?? "").trim();
+    if (normalizeKey(curStatus) === "dismissed") {
+      return {
+        ok: true,
+        httpStatus: 200,
+        alreadyDismissed: true,
+        rowNumber: sheetRowNum,
+      };
+    }
+
+    const statusColLetter = colIndexToLetter(statusIdx);
+    await this.writeRangeRaw(
+      `${tab}!${statusColLetter}${sheetRowNum}`,
+      [["Dismissed"]]
+    );
+    return { ok: true, httpStatus: 200, rowNumber: sheetRowNum };
   }
 
   async appendFixMeFeedback(

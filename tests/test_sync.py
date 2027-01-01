@@ -38,13 +38,20 @@ class TestRunSync(unittest.TestCase):
 
         card_headers = ["Card Name", "Issuer", "Network", "Annual Fee", "Cardholder", "Base Earn Rate", "Bonus Categories & Multipliers", "Preference"]
         rule_headers = ["Category", "#1 Best Card", "#1 Earn Rate", "#1 Key Condition / Notes", "#2 Best Card", "#2 Earn Rate", "Watch-Out"]
-        override_headers = ["Merchant Name", "Keywords / Aliases", "Best Card", "Effective Rate", "Backup Card", "MCC / Category Note"]
+        override_headers = ["Merchant Name", "Keywords / Aliases", "Best Card", "Effective Rate", "Backup Card", "MCC / Category Note", "Linked Category"]
 
         fake_client = _FakeSheetsClient(
             {
                 "Cards!A1:Z200": dicts_to_matrix(fallback_db["cards"], card_headers),
                 "Category_Rules!A1:Z200": dicts_to_matrix(fallback_db["categoryRules"], rule_headers),
                 "Merchant_Overrides!A1:Z500": dicts_to_matrix(fallback_db["merchantOverrides"], override_headers),
+                "Audit_Findings!A1:L500": [
+                    audit.AUDIT_HEADERS,
+                    [
+                        "2026-12-04", "$2.78", "CVS", "CVS Pharmacy", "Discover It", "Yael",
+                        "Chase Freedom Flex", "3%", "Dismissed", "$0.00", "", "2026-12-05 08:00",
+                    ],
+                ],
                 "'Form Responses 1'!A1:D500": [
                     ["Timestamp", "Request", "Details", "Status"],
                     ["12/12/2026 15:39:01", "Ca Del Sole is a restaurant", "", ""],
@@ -98,8 +105,8 @@ class TestRunSync(unittest.TestCase):
         self.assertEqual(summary["rules_for_review"], 1)
         self.assertEqual(summary["rules_skipped"], 0)
         self.assertEqual(summary["transactions_audited"], 2)
-        # CA DEL SOLE was resolved as OK because the Form rule ran BEFORE the audit!
-        self.assertEqual(summary["status_counts"], {"OK": 1, "Wrong Card": 1})
+        # CA DEL SOLE resolved as OK (Form rule ran before audit); CVS kept Dismissed!
+        self.assertEqual(summary["status_counts"], {"OK": 1, "Dismissed": 1})
 
         # Batch 1: Merchant_Overrides append + Form Responses 1 Processed + Needs Code Review
         self.assertEqual(len(fake_client.applied_batches), 2)
