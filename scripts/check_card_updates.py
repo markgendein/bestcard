@@ -68,7 +68,7 @@ PRIMARY_KEY_BY_TAB = {
 
 ISSUER_FETCH_TIMEOUT_SECONDS = 20.0
 MAX_ISSUER_TEXT_BYTES = 12_000
-DEFAULT_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
+DEFAULT_GEMINI_MODELS = ("gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")
 
 OFFICIAL_ISSUER_DOMAINS: dict[str, tuple[str, ...]] = {
     "AAA Daily Advantage": ("aaa.com", "breadfinancial.com", "comenity.net"),
@@ -95,13 +95,13 @@ ISSUER_SOURCES: dict[str, list[str]] = {
         "https://finance.aaa.com/credit-card",
     ],
     "Amazon Prime Visa": [
-        "https://www.amazon.com/dp/BT00LN946S",
+        "https://creditcards.chase.com/cash-back-credit-cards/amazon-prime-visa",
     ],
     "Amex Blue Cash Everyday": [
         "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
     ],
     "Chase Freedom Flex": [
-        "https://www.chase.com/personal/credit-cards/freedom/freedomflex",
+        "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
         "https://www.chasebonus.com/",
     ],
     "Chase Freedom (Legacy)": [
@@ -130,7 +130,7 @@ ISSUER_SOURCES: dict[str, list[str]] = {
         "https://www.samsclub.com/content/credit",
     ],
     "OnePay CashRewards Card": [
-        "https://www.onepay.com/credit-cards",
+        "https://www.onepay.com/",
     ],
 }
 
@@ -460,7 +460,13 @@ def call_gemini_research(
             return parsed, grounding_urls
         except Exception as exc:
             last_error = exc
-            print(f"[updates] Warning: model {model} failed ({exc}); trying fallback.", file=sys.stderr, flush=True)
+            detail = ""
+            if isinstance(exc, urllib.error.HTTPError):
+                try:
+                    detail = f" body={exc.read().decode('utf-8', errors='replace')[:240]!r}"
+                except Exception:
+                    detail = ""
+            print(f"[updates] Warning: model {model} failed ({exc}){detail}; trying fallback.", file=sys.stderr, flush=True)
 
     raise RuntimeError(f"All Gemini research models failed: {last_error}")
 
@@ -773,6 +779,14 @@ def main() -> int:
         f"official={st['official']} non_issuer={st['non_issuer']}",
         flush=True,
     )
+    for row in summary.get("new_rows", []):
+        print(
+            f"[updates] proposal id={row[0]} tab={row[3]} key={row[4]!r} "
+            f"field={row[5]!r} authority={row[10]!r} "
+            f"current={row[6]!r} -> proposed={row[7]!r} "
+            f"urls={row[12].replace(chr(10), ', ')}",
+            flush=True,
+        )
     return 0
 
 

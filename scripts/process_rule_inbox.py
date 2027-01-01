@@ -215,7 +215,7 @@ def classify_rule_with_gemini(
     raw_text: str,
     db: dict[str, list[dict[str, str]]],
     api_key: str,
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-flash-latest",
 ) -> dict[str, str] | None:
     """Optional Gemini REST fallback for free-form exception requests."""
     if not api_key or not raw_text.strip():
