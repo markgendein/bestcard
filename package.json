@@ -1,0 +1,20 @@
+{
+  "name": "bestcard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "wrangler types",
+    "test:worker": "node --test tests/worker/auth.test.ts tests/worker/api.test.ts",
+    "test:ui": "node --test tests/test_logic.mjs",
+    "test": "node --test tests/worker/auth.test.ts tests/worker/api.test.ts tests/test_logic.mjs",
+    "deploy": "npm run typecheck && wrangler deploy",
+    "secrets:sync": "op inject -f --no-warning -i .dev.vars.tpl -o .dev.vars"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7",
+    "wrangler": "^4.20.0"
+  }
+}

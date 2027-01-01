@@ -138,6 +138,54 @@
       background: #f8fafc; border: 1px solid var(--border);
     }
     .fixme-panel input { width: 100%; margin-top: 8px; padding: 10px 12px; font-size: 0.92rem; }
+    .banner {
+      display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 12px;
+      font-size: 0.86rem; font-weight: 600; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .banner.show { display: flex; }
+    .banner.updates {
+      background: var(--accent-soft); border: 1px solid #bfdbfe; color: var(--accent); cursor: pointer;
+    }
+    .banner.offline {
+      background: var(--warn-bg); border: 1px solid #fde68a; color: var(--warn-text);
+    }
+    .auth-card {
+      background: var(--surface); border-radius: 16px; padding: 24px 20px;
+      border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+      text-align: center; margin-top: 24px;
+    }
+    .auth-card h2 { margin: 0 0 8px; font-size: 1.25rem; }
+    .auth-card p { color: var(--muted); font-size: 0.92rem; margin: 0 0 16px; line-height: 1.45; }
+    .auth-error {
+      margin-bottom: 14px; padding: 10px 12px; border-radius: 10px;
+      background: var(--danger-soft); color: var(--danger); font-size: 0.86rem; font-weight: 600;
+    }
+    .btn-google {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 20px; border-radius: 12px; background: var(--accent); color: #fff;
+      font-weight: 700; font-size: 0.95rem; text-decoration: none; border: none; cursor: pointer;
+    }
+    .authority-pill {
+      font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    }
+    .authority-pill.official { background: var(--infer-bg); color: var(--infer-text); border: 1px solid var(--infer-border); }
+    .authority-pill.non-issuer { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #fde68a; }
+    .diff-box {
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: #f8fafc; border: 1px solid var(--border); font-size: 0.88rem; line-height: 1.45;
+    }
+    .diff-old { color: #64748b; text-decoration: line-through; }
+    .diff-new { color: #0f766e; font-weight: 700; }
+    .source-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 0.82rem; }
+    .source-links a { color: var(--accent); font-weight: 600; text-decoration: underline; }
+    .drift-box {
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: var(--danger-soft); color: var(--danger); font-size: 0.84rem; line-height: 1.4;
+    }
+    .btn-action:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-action.danger { border-color: #fecaca; background: var(--danger-soft); color: var(--danger); }
+    .tab-btn { font-size: 0.82rem; padding: 8px 4px; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -146,19 +194,32 @@
       <h1>💳 Which Card?</h1>
       <div class="header-right">
         <button id="ttsToggle" class="icon-btn" onclick="toggleTts()" title="Speak result aloud">🔇 Voice Out</button>
-        <button class="icon-btn" onclick="loadPublishedSheetData(true)" title="Refresh from Google Sheet">↻</button>
+        <button class="icon-btn" onclick="loadAppData(true)" title="Refresh from Google Sheet">↻</button>
+        <button id="signOutBtn" class="icon-btn hidden" onclick="signOut()" title="Sign out">Sign out</button>
         <span id="syncStatus" class="status">Starting...</span>
       </div>
     </header>
 
+    <div id="offlineBanner" class="banner offline">Offline — showing cached data. Saving &amp; update actions are disabled.</div>
+
+    <div id="authView" class="auth-card hidden">
+      <h2>Sign in to Which Card?</h2>
+      <p>Use your household Google account to access cards, transaction audits, and pending benefit updates.</p>
+      <div id="authErrorBox" class="auth-error hidden"></div>
+      <a id="signInLink" class="btn-google" href="/api/auth/login">Sign in with Google</a>
+    </div>
+
+    <div id="mainApp">
     <div class="tabs">
       <button id="tabLookup" class="tab-btn active" onclick="switchTab('lookup')">Quick Lookup</button>
-      <button id="tabWallet" class="tab-btn" onclick="switchTab('wallet')">All Cards (<span id="cardCount">0</span>)</button>
+      <button id="tabWallet" class="tab-btn" onclick="switchTab('wallet')">Cards (<span id="cardCount">0</span>)</button>
       <button id="tabAudit" class="tab-btn" onclick="switchTab('audit')">Audit (<span id="auditCount">0</span>)</button>
+      <button id="tabUpdates" class="tab-btn" onclick="switchTab('updates')">Updates (<span id="updatesCount">0</span>)</button>
     </div>
 
     <!-- VIEW 1: LOOKUP -->
     <div id="viewLookup" class="view active">
+      <button id="pendingUpdatesBanner" class="banner updates" style="width:100%;text-align:left;" onclick="switchTab('updates')"></button>
       <div class="search-row">
         <input
           id="queryInput"
@@ -222,15 +283,22 @@
       <div id="auditSummary" class="wallet-summary"></div>
       <div id="auditList"></div>
     </div>
+
+    <!-- VIEW 4: PROPOSED CARD UPDATES -->
+    <div id="viewUpdates" class="view">
+      <div class="pills" id="updatesFilters">
+        <button class="pill selected" onclick="setUpdatesFilter('PENDING', this)">Pending</button>
+        <button class="pill" onclick="setUpdatesFilter('APPLIED', this)">Applied</button>
+        <button class="pill" onclick="setUpdatesFilter('REJECTED', this)">Rejected</button>
+        <button class="pill" onclick="setUpdatesFilter('ALL', this)">All</button>
+      </div>
+      <div id="updatesSummary" class="wallet-summary"></div>
+      <div id="updatesList"></div>
+    </div>
+    </div>
   </div>
 
   <script>
-    const CSV_URLS = {
-      cards: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=0&single=true&output=csv",
-      categoryRules: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=1808788096&single=true&output=csv",
-      merchantOverrides: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=747958967&single=true&output=csv",
-      auditFindings: "https://docs.google.com/spreadsheets/d/e/2PACX-1vS8Ss-hg8XOY3GK3bZRLrEnv1cxnaZmpua-G5ZJIO7Ri7wM7oPzlKEpbL6WWmVC5523oG5CQyCc2Np2/pub?gid=2084660315&single=true&output=csv"
-    };
 
     // Known merchant / chain / keyword clues mapped to canonical spend categories
     const MERCHANT_CATEGORY_CLUES = [
@@ -404,19 +472,19 @@
         { "Merchant Name": "Valencia Car Wash", "Keywords / Aliases": "valencia car wash, car wash", "Best Card": "OnePay CashRewards Card", "Effective Rate": "3% through Jan 31, 2027", "Backup Card": "Citi Double Cash (2%)", "MCC / Category Note": "Car washes usually code as Automotive / Car Wash (non-gas)." },
         { "Merchant Name": "Costco (Warehouse)", "Keywords / Aliases": "costco, costco wholesale, costco warehouse", "Best Card": "AAA Daily Advantage", "Effective Rate": "3% (Visa, up to $500/yr combined cap)", "Backup Card": "Fidelity Rewards Visa Signature (2% Visa)", "MCC / Category Note": "U.S. Costco warehouses accept Visa ONLY in-store (Mastercard works on Costco.com only; Amex & Discover not accepted). Citi Custom Cash excludes wholesale clubs (1% only)." }
       ],
-      auditFindings: []
+      auditFindings: [],
+      proposedUpdates: []
     };
 
-    const CACHE_KEY = "which_card_db_v1";
+    const CACHE_KEY = "which_card_db_v2";
     const LOCAL_OVERRIDES_KEY = "which_card_local_overrides_v1";
-    const RULE_FORM_CONFIG = {
-      url: "https://docs.google.com/forms/d/e/1FAIpQLSe3L00eI6tuaOLcb7762puYZ6x8BtrxYrSLq7fDGk51yBs_ew/formResponse",
-      requestField: "entry.801428385",
-      detailsField: "entry.1436485248"
-    };
     let DB = structuredClone(FALLBACK_DB);
     let walletFilter = "ALL";
     let auditFilter = "WRONG";
+    let updatesFilter = "PENDING";
+    let updateDriftState = {};
+    let busyUpdateIds = new Set();
+    let isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
     let pendingRuleDraft = null;
     let lastLookupContext = null;
     let recognition = null;
@@ -427,11 +495,14 @@
       document.getElementById("tabLookup").classList.toggle("active", tab === "lookup");
       document.getElementById("tabWallet").classList.toggle("active", tab === "wallet");
       document.getElementById("tabAudit").classList.toggle("active", tab === "audit");
+      document.getElementById("tabUpdates")?.classList.toggle("active", tab === "updates");
       document.getElementById("viewLookup").classList.toggle("active", tab === "lookup");
       document.getElementById("viewWallet").classList.toggle("active", tab === "wallet");
       document.getElementById("viewAudit").classList.toggle("active", tab === "audit");
+      document.getElementById("viewUpdates")?.classList.toggle("active", tab === "updates");
       if (tab === "wallet") renderWallet();
       if (tab === "audit") renderAudit();
+      if (tab === "updates") renderUpdates();
     }
 
     function toggleTts() {
@@ -739,58 +810,183 @@
       });
     }
 
-    async function fetchCsvWithTimeout(url, ms = 6000) {
+    function safeExternalUrl(raw) {
+      const value = String(raw ?? "").trim();
+      if (!value) return "";
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          return parsed.toString();
+        }
+        return "";
+      } catch {
+        return "";
+      }
+    }
+
+    function clearSensitiveCache() {
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && typeof parsed === "object") {
+            parsed.auditFindings = [];
+            parsed.proposedUpdates = [];
+            localStorage.setItem(CACHE_KEY, JSON.stringify(parsed));
+          }
+        }
+      } catch (e) {}
+      DB.auditFindings = [];
+      DB.proposedUpdates = [];
+    }
+
+    function showAuthView(message) {
+      const authView = document.getElementById("authView");
+      const mainApp = document.getElementById("mainApp");
+      const signOutBtn = document.getElementById("signOutBtn");
+      const errBox = document.getElementById("authErrorBox");
+      if (authView) authView.classList.remove("hidden");
+      if (mainApp) mainApp.classList.add("hidden");
+      if (signOutBtn) signOutBtn.classList.add("hidden");
+      if (errBox) {
+        if (message) {
+          errBox.textContent = message;
+          errBox.classList.remove("hidden");
+        } else {
+          errBox.textContent = "";
+          errBox.classList.add("hidden");
+        }
+      }
+    }
+
+    function showMainApp(authEnabled) {
+      document.getElementById("authView")?.classList.add("hidden");
+      document.getElementById("mainApp")?.classList.remove("hidden");
+      document.getElementById("signOutBtn")?.classList.toggle("hidden", !authEnabled);
+    }
+
+    function readAuthErrorFromUrl() {
+      if (typeof window === "undefined" || !window.location?.search) return "";
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("auth_error");
+      if (code === "unauthorized") return "This Google account is not on the household allowlist.";
+      if (code === "oauth_failed") return "Google sign-in failed or was cancelled. Please try again.";
+      if (code === "not_configured") return "Google sign-in is not configured for this environment.";
+      return "";
+    }
+
+    function updateOfflineUi() {
+      const banner = document.getElementById("offlineBanner");
+      if (banner) banner.classList.toggle("show", !isOnline);
+      if (document.getElementById("viewUpdates")?.classList.contains("active")) {
+        renderUpdates();
+      }
+    }
+
+    async function fetchJsonWithTimeout(url, options = {}, ms = 10000) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ms);
       try {
-        const res = await fetch(url, { signal: controller.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.text();
+        const headers = Object.assign({ "X-Requested-With": "fetch" }, options.headers || {});
+        const res = await fetch(url, { ...options, headers, signal: controller.signal });
+        let data = null;
+        try {
+          data = await res.json();
+        } catch (e) {}
+        return { ok: res.ok, status: res.status, data };
       } finally {
         clearTimeout(timer);
       }
     }
 
-    async function loadPublishedSheetData(forceBust = false) {
-      const statusEl = document.getElementById("syncStatus");
+    async function signOut() {
+      try {
+        await fetchJsonWithTimeout("/api/auth/logout", { method: "POST" });
+      } catch (e) {}
+      clearSensitiveCache();
+      showAuthView("");
+      document.getElementById("syncStatus").textContent = "Signed out";
+    }
+
+    function loadCachedDb() {
       const cached = localStorage.getItem(CACHE_KEY);
-      if (cached) {
-        try {
-          const parsedCache = JSON.parse(cached);
-          if (parsedCache?.cards?.length) DB = parsedCache;
-        } catch (e) {}
-      }
+      if (!cached) return false;
+      try {
+        const parsedCache = JSON.parse(cached);
+        if (parsedCache?.cards?.length) {
+          DB = {
+            ...parsedCache,
+            auditFindings: Array.isArray(parsedCache.auditFindings) ? parsedCache.auditFindings : [],
+            proposedUpdates: Array.isArray(parsedCache.proposedUpdates) ? parsedCache.proposedUpdates : []
+          };
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    async function loadAppData(forceRefresh = false) {
+      const statusEl = document.getElementById("syncStatus");
+      const urlAuthError = readAuthErrorFromUrl();
+      loadCachedDb();
       updateCardCount();
       statusEl.textContent = "Syncing...";
 
       try {
-        const bust = forceBust ? `&_t=${Date.now()}` : "";
-        const [cardsCsv, rulesCsv, overridesCsv, auditCsv] = await Promise.all([
-          fetchCsvWithTimeout(CSV_URLS.cards + bust, 6000),
-          fetchCsvWithTimeout(CSV_URLS.categoryRules + bust, 6000),
-          fetchCsvWithTimeout(CSV_URLS.merchantOverrides + bust, 6000),
-          fetchCsvWithTimeout(CSV_URLS.auditFindings + bust, 6000).catch(() => "")
-        ]);
+        const sessionRes = await fetchJsonWithTimeout("/api/auth/session", { method: "GET" }, 8000);
+        if (!sessionRes.ok || !sessionRes.data) {
+          throw new Error(sessionRes.data?.error || `HTTP ${sessionRes.status}`);
+        }
+        if (!sessionRes.data.authenticated) {
+          clearSensitiveCache();
+          showAuthView(urlAuthError);
+          statusEl.textContent = "Sign in";
+          return;
+        }
 
-        const cards = parseCsv(cardsCsv).filter(c => c["Card Name"]);
-        const categoryRules = parseCsv(rulesCsv).filter(r => r["Category"]);
-        const merchantOverrides = parseCsv(overridesCsv).filter(m => m["Merchant Name"]);
-        const auditFindings = auditCsv ? parseCsv(auditCsv).filter(a => a["Merchant"]) : (DB.auditFindings || []);
+        showMainApp(Boolean(sessionRes.data.authEnabled));
+        const bust = forceRefresh ? `?_t=${Date.now()}` : "";
+        const dataRes = await fetchJsonWithTimeout(`/api/data${bust}`, { method: "GET" }, 10000);
+        if (dataRes.status === 401) {
+          clearSensitiveCache();
+          showAuthView("Session expired. Please sign in again.");
+          statusEl.textContent = "Sign in";
+          return;
+        }
+        if (!dataRes.ok || !dataRes.data) {
+          throw new Error(dataRes.data?.error || `HTTP ${dataRes.status}`);
+        }
 
-        if (!cards.length) throw new Error("Empty cards CSV");
+        if (dataRes.data.mode === "seed") {
+          statusEl.textContent = "Seed Mode";
+          updateCardCount();
+          return;
+        }
+
+        const cards = Array.isArray(dataRes.data.cards) ? dataRes.data.cards : [];
+        if (!cards.length) throw new Error("Empty cards response");
 
         DB = {
           cards,
-          categoryRules: categoryRules.length ? categoryRules : DB.categoryRules,
-          merchantOverrides: merchantOverrides.length ? merchantOverrides : DB.merchantOverrides,
-          auditFindings
+          categoryRules: dataRes.data.categoryRules?.length ? dataRes.data.categoryRules : DB.categoryRules,
+          merchantOverrides: dataRes.data.merchantOverrides?.length ? dataRes.data.merchantOverrides : DB.merchantOverrides,
+          auditFindings: Array.isArray(dataRes.data.auditFindings) ? dataRes.data.auditFindings : [],
+          proposedUpdates: Array.isArray(dataRes.data.proposedUpdates) ? dataRes.data.proposedUpdates : []
         };
         localStorage.setItem(CACHE_KEY, JSON.stringify(DB));
+        isOnline = true;
+        updateOfflineUi();
         updateCardCount();
         statusEl.textContent = "Live Sheet";
       } catch (err) {
         const reason = err?.name === "AbortError" ? "Timeout" : (err?.message || "Offline");
-        statusEl.textContent = `Fallback (${reason})`;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          isOnline = false;
+          updateOfflineUi();
+        }
+        showMainApp(true);
+        statusEl.textContent = loadCachedDb() ? "Offline (Cached)" : `Fallback (${reason})`;
+        updateCardCount();
       }
     }
 
@@ -807,8 +1003,22 @@
       const wrongCount = (DB.auditFindings || []).filter(a => (a["Status"] || "").toLowerCase() === "wrong card").length;
       const auditCountEl = document.getElementById("auditCount");
       if (auditCountEl) auditCountEl.textContent = wrongCount;
+      const pendingCount = (DB.proposedUpdates || []).filter(u => (u["Status"] || "Pending").toLowerCase() === "pending").length;
+      const updatesCountEl = document.getElementById("updatesCount");
+      if (updatesCountEl) updatesCountEl.textContent = pendingCount;
+      const pendingBanner = document.getElementById("pendingUpdatesBanner");
+      if (pendingBanner) {
+        if (pendingCount > 0) {
+          pendingBanner.textContent = `🔔 ${pendingCount} card update${pendingCount === 1 ? "" : "s"} ready to review →`;
+          pendingBanner.classList.add("show");
+        } else {
+          pendingBanner.textContent = "";
+          pendingBanner.classList.remove("show");
+        }
+      }
       if (document.getElementById("viewWallet").classList.contains("active")) renderWallet();
       if (document.getElementById("viewAudit")?.classList.contains("active")) renderAudit();
+      if (document.getElementById("viewUpdates")?.classList.contains("active")) renderUpdates();
     }
 
     function findCardholder(cardName) {
@@ -1024,46 +1234,46 @@
       };
     }
 
-    function buildRuleFormBody(proposal) {
-      const details = JSON.stringify({
-        merchantName: proposal.merchantName,
-        keywords: proposal.keywords,
-        categoryLabel: proposal.categoryLabel,
-        bestCard: proposal.bestCard || "",
-        rate: proposal.rate || "",
-        backupCard: proposal.backupCard || "",
-        note: proposal.note || ""
-      });
-      const params = new URLSearchParams();
-      params.set(RULE_FORM_CONFIG.requestField, proposal.rawText);
-      params.set(RULE_FORM_CONFIG.detailsField, details);
-      return params;
-    }
-
-    async function submitRuleToForm(proposal) {
-      const body = buildRuleFormBody(proposal);
-      await fetch(RULE_FORM_CONFIG.url, {
+    async function submitRuleToApi(proposal) {
+      const res = await fetchJsonWithTimeout("/api/overrides", {
         method: "POST",
-        mode: "no-cors",
-        body
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          merchantName: proposal.merchantName,
+          keywords: proposal.keywords,
+          bestCard: proposal.bestCard || "",
+          effectiveRate: proposal.rate || "",
+          backupCard: proposal.backupCard || "",
+          note: proposal.note || ""
+        })
       });
+      if (res.status === 401) {
+        clearSensitiveCache();
+        showAuthView("Session expired. Please sign in again.");
+        throw new Error("Authentication required");
+      }
+      if (!res.ok) {
+        throw new Error(res.data?.error || `HTTP ${res.status}`);
+      }
+      return res.data;
     }
 
     function renderRuleProposal(proposal) {
       pendingRuleDraft = proposal;
       const holder = proposal.bestCard ? findCardholder(proposal.bestCard) : "";
+      const disableSave = !proposal.resolved || !isOnline;
       document.getElementById("resultBox").innerHTML = `
         <div class="tag">Teach Exception • Merchant Override</div>
         <div class="inferred-pill ${proposal.resolved ? "" : "fallback"}">Category: ${escapeHtml(proposal.categoryLabel)}</div>
-        <div class="card-title">${escapeHtml(proposal.merchantName)} → ${escapeHtml(proposal.bestCard || "Agent will classify")}</div>
+        <div class="card-title">${escapeHtml(proposal.merchantName)} → ${escapeHtml(proposal.bestCard || "Pick a card or category")}</div>
         ${proposal.rate ? `<div class="earn-line">${escapeHtml(proposal.rate)}${holder ? " • " + escapeHtml(holder) : ""}</div>` : ""}
         ${proposal.backupCard ? `<div class="row"><strong>Backup:</strong> ${escapeHtml(proposal.backupCard)}</div>` : ""}
         <div class="row">${escapeHtml(proposal.note)}</div>
         <div class="action-row">
-          <button class="btn-action primary" onclick="confirmTeachRule(true)">☁️ Save &amp; Send to Sheet</button>
+          <button class="btn-action primary" ${disableSave ? "disabled" : ""} onclick="confirmTeachRule(true)">☁️ Save to Sheet</button>
           ${proposal.resolved ? `<button class="btn-action" onclick="confirmTeachRule(false)">Save on This Phone Only</button>` : ""}
         </div>
-        <div class="muted-note">Sends silently to your shared Google Sheet Rule Inbox (no sign-in or email app needed) so the agent can add it to Merchant_Overrides.</div>
+        <div class="muted-note">Saves directly to Merchant_Overrides in your shared Google Sheet with instant confirmation.</div>
       `;
     }
 
@@ -1092,25 +1302,27 @@
       }
 
       box.innerHTML = `
-        <div class="tag">Sending to Rule Inbox...</div>
+        <div class="tag">Saving to Google Sheet...</div>
         <div class="card-title">${escapeHtml(p.merchantName)}</div>
-        <div class="row">Submitting "${escapeHtml(p.rawText)}" to your shared Google Sheet...</div>
+        <div class="row">Writing "${escapeHtml(p.merchantName)}" → ${escapeHtml(p.bestCard)} to Merchant_Overrides...</div>
       `;
       try {
-        await submitRuleToForm(p);
-        const msg = p.resolved
-          ? `Saved "${p.merchantName}" → ${p.bestCard} locally and sent it to your Google Sheet Rule Inbox for the agent to sync.`
-          : `Sent "${p.rawText}" to your Google Sheet Rule Inbox so the agent can classify it and update Merchant_Overrides.`;
+        const res = await submitRuleToApi(p);
+        const actionWord = res?.action === "updated" ? "Updated" : "Saved";
+        const msg = res?.persisted === false
+          ? `Seed mode: saved "${p.merchantName}" → ${p.bestCard} locally.`
+          : `${actionWord} "${p.merchantName}" → ${p.bestCard} in your Google Sheet (Merchant_Overrides).`;
         box.innerHTML = `
-          <div class="tag">Exception Queued ✓</div>
+          <div class="tag">Exception Saved ✓</div>
           <div class="card-title">${escapeHtml(p.merchantName)}</div>
           <div class="row">${escapeHtml(msg)}</div>
         `;
+        if (res?.persisted) loadAppData(true);
       } catch (err) {
         box.innerHTML = `
-          <div class="tag">Saved Locally (Offline)</div>
+          <div class="tag">Save Failed (Local Active)</div>
           <div class="card-title">${escapeHtml(p.merchantName)}</div>
-          <div class="row">Could not submit to the Rule Inbox right now (${escapeHtml(err?.message || "network error")}). ${p.resolved ? "The local override is still active on this phone." : "Try again once online."}</div>
+          <div class="row">Could not save to Google Sheet (${escapeHtml(err?.message || "network error")}). ${p.resolved ? "The local override is still active on this phone." : "Try again once online."}</div>
         `;
       }
     }
@@ -1350,14 +1562,35 @@
 
       panel.innerHTML = `<div class="fixme-panel"><div class="row">Sending feedback to your Google Sheet...</div></div>`;
       try {
-        const params = new URLSearchParams();
-        params.set(RULE_FORM_CONFIG.requestField, requestLine);
-        params.set(RULE_FORM_CONFIG.detailsField, detailsPayload);
-        await fetch(RULE_FORM_CONFIG.url, { method: "POST", mode: "no-cors", body: params });
+        const res = await fetchJsonWithTimeout("/api/fix-me", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestLine,
+            details: JSON.parse(detailsPayload),
+            suggestedOverride: candidateRule && candidateRule.resolved ? {
+              merchantName: candidateRule.merchantName,
+              keywords: candidateRule.keywords,
+              bestCard: candidateRule.bestCard,
+              effectiveRate: candidateRule.rate,
+              backupCard: candidateRule.backupCard,
+              note: candidateRule.note
+            } : null
+          })
+        });
+        if (res.status === 401) {
+          clearSensitiveCache();
+          showAuthView("Session expired. Please sign in again.");
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(res.data?.error || `HTTP ${res.status}`);
+        }
         const localNote = candidateRule && candidateRule.resolved
-          ? ` Also saved "${candidateRule.merchantName}" → ${candidateRule.bestCard} locally on this device.`
-          : " Queued for Merchant_Overrides or matching-logic review.";
+          ? ` Also saved "${candidateRule.merchantName}" → ${candidateRule.bestCard} to Merchant_Overrides.`
+          : " Logged for matching-logic review.";
         panel.innerHTML = `<div class="fixme-panel"><div class="tag">Feedback Sent ✓</div><div class="row">${escapeHtml(feedback)}${escapeHtml(localNote)}</div></div>`;
+        if (res.data?.persisted && res.data?.overrideApplied) loadAppData(true);
       } catch (err) {
         panel.innerHTML = `<div class="fixme-panel"><div class="tag">Could Not Send</div><div class="row">${escapeHtml(err?.message || "Network error")} — try again when online.</div></div>`;
       }
@@ -1492,18 +1725,161 @@
       }).join("") || '<div class="wallet-card"><div class="row">No audited charges match this filter.</div></div>';
     }
 
-    if (
-      typeof navigator !== "undefined" &&
-      "serviceWorker" in navigator &&
-      typeof window !== "undefined" &&
-      typeof window.addEventListener === "function"
-    ) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
-      });
+    function setUpdatesFilter(filter, btnEl) {
+      updatesFilter = filter;
+      document.querySelectorAll("#updatesFilters .pill").forEach(p => p.classList.remove("selected"));
+      btnEl.classList.add("selected");
+      renderUpdates();
     }
 
-    loadPublishedSheetData();
+    function parseSourceUrls(raw) {
+      return String(raw || "")
+        .split(/[\n,;]+|\s+/)
+        .map(s => safeExternalUrl(s))
+        .filter(Boolean);
+    }
+
+    function renderUpdates() {
+      const listEl = document.getElementById("updatesList");
+      const summaryEl = document.getElementById("updatesSummary");
+      if (!listEl || !summaryEl) return;
+
+      const items = DB.proposedUpdates || [];
+      const pendingTotal = items.filter(u => (u["Status"] || "Pending").toLowerCase() === "pending").length;
+      const filtered = items.filter(u => {
+        const st = (u["Status"] || "Pending").toLowerCase();
+        if (updatesFilter === "PENDING") return st === "pending";
+        if (updatesFilter === "APPLIED") return st === "applied";
+        if (updatesFilter === "REJECTED") return st === "rejected";
+        return true;
+      });
+
+      summaryEl.textContent = `Showing ${filtered.length} of ${items.length} proposals (${pendingTotal} pending review)`;
+
+      if (!items.length) {
+        listEl.innerHTML = '<div class="wallet-card"><div class="row">No proposed card updates yet. The scheduled research job checks issuer sites and posts changes here for your review.</div></div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(u => {
+        const id = u["Update ID"] || "";
+        const st = u["Status"] || "Pending";
+        const stLower = st.toLowerCase();
+        const isPending = stLower === "pending";
+        const isOfficial = (u["Source Authority"] || "").toLowerCase() === "official issuer";
+        const authorityPill = isOfficial
+          ? `<span class="authority-pill official">🟢 Official Issuer</span>`
+          : `<span class="authority-pill non-issuer">🟠 Non-Issuer Source</span>`;
+        const statusClass = stLower === "applied" ? "ok" : stLower === "rejected" ? "wrong" : stLower === "superseded" ? "backup" : "review";
+        const safeUrls = parseSourceUrls(u["Source URLs"]);
+        const linksHtml = safeUrls.length
+          ? `<div class="source-links">${safeUrls.map((url, idx) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Source ${idx + 1} ↗</a>`).join("")}</div>`
+          : "";
+        const nonIssuerWarn = !isOfficial
+          ? `<div class="warn"><strong>Non-Issuer Source:</strong> ${escapeHtml(u["Source Note"] || "This came from a third-party site rather than the card issuer directly. Verify before accepting.")}</div>`
+          : (u["Source Note"] ? `<div class="muted-note">${escapeHtml(u["Source Note"])}</div>` : "");
+        const drift = updateDriftState[id];
+        const driftHtml = drift
+          ? `<div class="drift-box"><strong>Value changed in Sheet:</strong> Expected <em>${escapeHtml(drift.expected || "(empty)")}</em>, found <em>${escapeHtml(drift.actual || "(empty)")}</em>.</div>`
+          : "";
+        const isBusy = busyUpdateIds.has(id);
+        const disabledAttr = (isBusy || !isOnline) ? "disabled" : "";
+        const safeIdJs = escapeHtml(id).replace(/'/g, "\\'");
+        const actionsHtml = isPending
+          ? `<div class="action-row">
+              ${drift
+                ? `<button class="btn-action primary" ${disabledAttr} onclick="decideUpdate('${safeIdJs}', 'accept', true)">Force Apply</button>`
+                : `<button class="btn-action primary" ${disabledAttr} onclick="decideUpdate('${safeIdJs}', 'accept', false)">✅ Accept</button>`
+              }
+              <button class="btn-action danger" ${disabledAttr} onclick="decideUpdate('${safeIdJs}', 'reject', false)">❌ Reject</button>
+            </div>`
+          : `<div class="muted-note">Status: ${escapeHtml(st)}${u["Decided At"] ? ` • ${escapeHtml(u["Decided At"])}` : ""}${u["Decided By"] ? ` by ${escapeHtml(u["Decided By"])}` : ""}</div>`;
+
+        return `
+          <div class="wallet-card">
+            <div class="audit-top">
+              <span class="status-pill ${statusClass}">${escapeHtml(st)}</span>
+              ${authorityPill}
+              <span class="muted-note" style="margin:0;">${escapeHtml(u["Change Type"] || "Card Update")}</span>
+            </div>
+            <div class="card-title" style="font-size:1.1rem;">${escapeHtml(u["Target Key"] || "")}</div>
+            <div class="badge-row">
+              <span class="badge holder">${escapeHtml(u["Target Tab"] || "")}</span>
+              <span class="badge">${escapeHtml(u["Field"] || "")}</span>
+              ${u["Effective Window"] ? `<span class="badge">${escapeHtml(u["Effective Window"])}</span>` : ""}
+              ${u["Source Name"] ? `<span class="badge">${escapeHtml(u["Source Name"])}</span>` : ""}
+            </div>
+            <div class="diff-box">
+              <div><strong>Current:</strong> <span class="diff-old">${escapeHtml(u["Current Value"] || "(empty)")}</span></div>
+              <div><strong>Proposed:</strong> <span class="diff-new">${escapeHtml(u["Proposed Value"] || "")}</span></div>
+            </div>
+            ${u["Summary / Rationale"] ? `<div class="row">${escapeHtml(u["Summary / Rationale"])}</div>` : ""}
+            ${nonIssuerWarn}
+            ${linksHtml}
+            ${driftHtml}
+            ${actionsHtml}
+          </div>
+        `;
+      }).join("") || '<div class="wallet-card"><div class="row">No proposed updates match this filter.</div></div>';
+    }
+
+    async function decideUpdate(updateId, decision, force = false) {
+      if (!updateId || busyUpdateIds.has(updateId) || !isOnline) return;
+      busyUpdateIds.add(updateId);
+      renderUpdates();
+      try {
+        const res = await fetchJsonWithTimeout(
+          `/api/updates/${encodeURIComponent(updateId)}/decision`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision, force })
+          },
+          12000
+        );
+        if (res.status === 401) {
+          clearSensitiveCache();
+          showAuthView("Session expired. Please sign in again.");
+          return;
+        }
+        if (res.status === 409 && res.data?.code === "VALUE_DRIFT") {
+          updateDriftState[updateId] = {
+            expected: res.data.expected ?? "",
+            actual: res.data.actual ?? ""
+          };
+          return;
+        }
+        if (!res.ok) {
+          document.getElementById("updatesSummary").textContent = `Error: ${res.data?.error || `HTTP ${res.status}`}`;
+          return;
+        }
+        delete updateDriftState[updateId];
+        const nextStatus = res.data?.status || (decision === "accept" ? "Applied" : "Rejected");
+        DB.proposedUpdates = (DB.proposedUpdates || []).map(u =>
+          u["Update ID"] === updateId ? { ...u, "Status": nextStatus } : u
+        );
+        updateCardCount();
+        await loadAppData(true);
+      } catch (err) {
+        const summary = document.getElementById("updatesSummary");
+        if (summary) summary.textContent = `Network error: ${err?.message || "try again"}`;
+      } finally {
+        busyUpdateIds.delete(updateId);
+        renderUpdates();
+      }
+    }
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("online", () => { isOnline = true; updateOfflineUi(); });
+      window.addEventListener("offline", () => { isOnline = false; updateOfflineUi(); });
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+    }
+
+    loadAppData();
   </script>
 </body>
 </html>

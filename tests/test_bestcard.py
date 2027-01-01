@@ -9,8 +9,10 @@ import unittest
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-INDEX_HTML = ROOT / "index.html"
-MANIFEST_FILE = ROOT / "manifest.webmanifest"
+PUBLIC_DIR = ROOT / "public"
+INDEX_HTML = PUBLIC_DIR / "index.html"
+MANIFEST_FILE = PUBLIC_DIR / "manifest.webmanifest"
+HEADERS_FILE = PUBLIC_DIR / "_headers"
 
 
 class _HtmlInspector(html.parser.HTMLParser):
@@ -130,17 +132,20 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
         cls.manifest = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
 
     def test_required_files_exist(self):
-        for rel in ("index.html", "manifest.webmanifest", "sw.js", "icon-180.png", "icon-192.png", "icon-512.png"):
-            self.assertTrue((ROOT / rel).is_file(), f"Missing required file: {rel}")
+        for rel in ("index.html", "manifest.webmanifest", "sw.js", "_headers", "icon-180.png", "icon-192.png", "icon-512.png"):
+            self.assertTrue((PUBLIC_DIR / rel).is_file(), f"Missing required file: public/{rel}")
 
     def test_manifest_structure_and_icons(self):
         for key in ("name", "short_name", "start_url", "display", "icons"):
             self.assertIn(key, self.manifest)
         self.assertEqual(self.manifest["display"], "standalone")
+        self.assertEqual(self.manifest["id"], "/")
+        self.assertEqual(self.manifest["start_url"], "/")
+        self.assertEqual(self.manifest["scope"], "/")
         self.assertGreaterEqual(len(self.manifest["icons"]), 2)
 
         for icon in self.manifest["icons"]:
-            icon_path = ROOT / icon["src"]
+            icon_path = PUBLIC_DIR / icon["src"]
             self.assertTrue(icon_path.is_file(), f"Missing icon referenced in manifest: {icon['src']}")
             w, h = read_png_dimensions(icon_path)
             expected_w, expected_h = map(int, icon["sizes"].split("x"))
@@ -154,32 +159,51 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
         # Also verify Apple touch icon referenced in index.html
         self.assertIn("manifest.webmanifest", self.parser.links)
         self.assertIn("icon-180.png", self.parser.links)
-        self.assertEqual(read_png_dimensions(ROOT / "icon-180.png"), (180, 180))
+        self.assertEqual(read_png_dimensions(PUBLIC_DIR / "icon-180.png"), (180, 180))
         self.assertGreater(
-            read_png_idat_distinct_bytes(ROOT / "icon-180.png"),
+            read_png_idat_distinct_bytes(PUBLIC_DIR / "icon-180.png"),
             32,
             "icon-180.png appears to be blank or single-color",
         )
 
     def test_service_worker_registered_and_valid(self):
         self.assertIn('serviceWorker.register("./sw.js")', self.script_text)
-        sw_text = (ROOT / "sw.js").read_text(encoding="utf-8")
+        sw_text = (PUBLIC_DIR / "sw.js").read_text(encoding="utf-8")
         self.assertIn('addEventListener("fetch"', sw_text)
         self.assertIn("self.location.origin", sw_text)
+        self.assertIn('url.pathname.startsWith("/api/")', sw_text)
+        self.assertIn("!response.redirected", sw_text)
+
+    def test_security_headers_present_and_no_public_sheet_urls(self):
+        headers_text = HEADERS_FILE.read_text(encoding="utf-8")
+        self.assertIn("Content-Security-Policy:", headers_text)
+        self.assertIn("X-Content-Type-Options: nosniff", headers_text)
+        self.assertIn("X-Frame-Options: DENY", headers_text)
+        self.assertNotIn("docs.google.com/spreadsheets/d/e/", self.html_text)
+        self.assertNotIn("docs.google.com/forms/d/e/", self.html_text)
 
     def test_dom_ids_unique_and_complete(self):
         self.assertEqual(len(self.parser.ids), len(set(self.parser.ids)), "Duplicate DOM element IDs found")
         required_ids = {
             "ttsToggle",
             "syncStatus",
+            "signOutBtn",
+            "offlineBanner",
+            "authView",
+            "authErrorBox",
+            "mainApp",
             "tabLookup",
             "tabWallet",
             "tabAudit",
+            "tabUpdates",
             "cardCount",
             "auditCount",
+            "updatesCount",
+            "pendingUpdatesBanner",
             "viewLookup",
             "viewWallet",
             "viewAudit",
+            "viewUpdates",
             "queryInput",
             "micBtn",
             "voiceBanner",
@@ -191,6 +215,9 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
             "auditFilters",
             "auditSummary",
             "auditList",
+            "updatesFilters",
+            "updatesSummary",
+            "updatesList",
         }
         self.assertTrue(required_ids.issubset(set(self.parser.ids)))
 

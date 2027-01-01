@@ -1,0 +1,57 @@
+# Copy this file to `.github/workflows/card-updates.yml` in the private
+# companion repo (`markgendein/bestcard-sync`).
+#
+# Required Repository Secrets:
+#   - GOOGLE_SERVICE_ACCOUNT_JSON : Service Account key with Editor access to the Sheet
+#   - GEMINI_API_KEY              : Gemini API key (with Google Search grounding enabled)
+
+name: Which Card Benefits & Quarterly Check
+
+on:
+  schedule:
+    # Twice weekly (Mon & Thu at 15:17 UTC / 7:17 AM PST / 8:17 AM PDT)
+    - cron: "17 15 * * 1,4"
+    # Extra runs on quarter announcement & rollover dates (Jan, Apr, Jul, Oct)
+    - cron: "17 15 1,2,15,16 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      cards:
+        description: "Optional comma-separated card names to check"
+        required: false
+        default: ""
+      dry_run:
+        description: "Preview proposals without writing to Proposed_Updates"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  check-card-updates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout bestcard scripts
+        uses: actions/checkout@v7
+        with:
+          repository: markgendein/bestcard
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Check issuer sites & propose card updates
+        env:
+          SPREADSHEET_ID: "1Bv3QU-Ufbz73ZX9ntPx3gPtH3oZMkNfCoG4IqLrQOcI"
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INPUT_CARDS: ${{ github.event.inputs.cards || '' }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          ARGS=()
+          if [ -n "$INPUT_CARDS" ]; then ARGS+=(--cards "$INPUT_CARDS"); fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          python scripts/check_card_updates.py "${ARGS[@]}"

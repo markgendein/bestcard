@@ -1,10 +1,10 @@
 {
-  "id": "/bestcard/",
+  "id": "/",
   "name": "Which Card? — Household Rewards",
   "short_name": "Which Card?",
   "description": "Quick credit card rewards lookup for Mark and Yael.",
-  "start_url": "/bestcard/",
-  "scope": "/bestcard/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f4f6fb",
   "theme_color": "#1e3a8a",

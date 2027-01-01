@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bestcard",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2027-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "vars": {
+    "SHEET_TAB_CARDS": "Cards",
+    "SHEET_TAB_RULES": "Category_Rules",
+    "SHEET_TAB_OVERRIDES": "Merchant_Overrides",
+    "SHEET_TAB_AUDIT": "Audit_Findings",
+    "SHEET_TAB_PROPOSED_UPDATES": "Proposed_Updates",
+    "SHEET_TAB_FEEDBACK": "Form Responses 1",
+    "APP_TIMEZONE": "America/Los_Angeles"
+  }
+}

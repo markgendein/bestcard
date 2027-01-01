@@ -79,6 +79,7 @@ def parse_rule_text(
     db: dict[str, list[dict[str, str]]],
     clues: list[dict],
     details_json: str = "",
+    as_of: datetime.date | None = None,
 ) -> dict[str, str] | None:
     """Parse a natural-language exception (plus optional PWA Details JSON) into a Merchant_Overrides row."""
     text = (raw_text or "").strip()
@@ -181,7 +182,7 @@ def parse_rule_text(
                     "MCC / Category Note": f'Added via rule request: "{primary}"',
                 }
 
-            rec = audit.recommend_for_merchant(db, clues, target, target)
+            rec = audit.recommend_for_merchant(db, clues, target, target, as_of=as_of)
             if rec.get("source") != "Catch-All Default":
                 return {
                     "Merchant Name": merchant,

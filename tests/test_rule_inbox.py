@@ -1,5 +1,6 @@
 """Unit tests for scripts/process_rule_inbox.py (offline, no network calls)."""
 
+import datetime
 import pathlib
 import sys
 import unittest
@@ -10,6 +11,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import audit_transactions as audit  # noqa: E402
 import process_rule_inbox as inbox  # noqa: E402
 
+Q4_2026_DATE = datetime.date(2026, 12, 10)
+
 
 class TestProcessRuleInbox(unittest.TestCase):
     @classmethod
@@ -17,7 +20,12 @@ class TestProcessRuleInbox(unittest.TestCase):
         cls.db, cls.clues = audit.load_rules_db(offline=True)
 
     def test_parse_restaurant_exception_sentence(self):
-        row = inbox.parse_rule_text("Ca Del Sole is a restaurant", self.db, self.clues)
+        row = inbox.parse_rule_text(
+            "Ca Del Sole is a restaurant",
+            self.db,
+            self.clues,
+            as_of=Q4_2026_DATE,
+        )
         self.assertIsNotNone(row)
         self.assertEqual(row["Merchant Name"], "Ca Del Sole")
         self.assertEqual(row["Keywords / Aliases"], "ca del sole")
@@ -30,7 +38,7 @@ class TestProcessRuleInbox(unittest.TestCase):
             "Suggested Merchant_Overrides row:\n"
             "Merchant Name: The Venice West\n"
         )
-        row = inbox.parse_rule_text(body, self.db, self.clues)
+        row = inbox.parse_rule_text(body, self.db, self.clues, as_of=Q4_2026_DATE)
         self.assertIsNotNone(row)
         self.assertEqual(row["Merchant Name"], "The Venice West")
         self.assertEqual(row["Best Card"], "Discover It")

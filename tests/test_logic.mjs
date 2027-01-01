@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const INDEX_PATH = path.resolve(__dirname, "..", "index.html");
+const INDEX_PATH = path.resolve(__dirname, "..", "public", "index.html");
 
 function createMockElement(id) {
   const classes = new Set();
@@ -46,26 +46,35 @@ function createMockElement(id) {
   };
 }
 
-function loadAppContext({ fetchImpl } = {}) {
+function loadAppContext({ fetchImpl, fixedNow } = {}) {
   const html = fs.readFileSync(INDEX_PATH, "utf8");
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, "Could not locate <script> block in index.html");
+  assert.ok(scriptMatch, "Could not locate <script> block in public/index.html");
 
   // Strip the trailing auto-invocation so each test controls initial sync explicitly
-  const scriptSource = scriptMatch[1].replace(/loadPublishedSheetData\(\);\s*$/, "");
+  const scriptSource = scriptMatch[1].replace(/loadAppData\(\);\s*$/, "");
 
   const elements = new Map();
   for (const id of [
     "ttsToggle",
     "syncStatus",
+    "signOutBtn",
+    "offlineBanner",
+    "authView",
+    "authErrorBox",
+    "mainApp",
     "tabLookup",
     "tabWallet",
     "tabAudit",
+    "tabUpdates",
     "cardCount",
     "auditCount",
+    "updatesCount",
+    "pendingUpdatesBanner",
     "viewLookup",
     "viewWallet",
     "viewAudit",
+    "viewUpdates",
     "queryInput",
     "micBtn",
     "voiceBanner",
@@ -75,6 +84,8 @@ function loadAppContext({ fetchImpl } = {}) {
     "walletList",
     "auditSummary",
     "auditList",
+    "updatesSummary",
+    "updatesList",
   ]) {
     elements.set(id, createMockElement(id));
   }
@@ -91,6 +102,11 @@ function loadAppContext({ fetchImpl } = {}) {
   );
   auditPills[0].classList.add("selected");
 
+  const updatesPills = ["PENDING", "APPLIED", "REJECTED", "ALL"].map((f) =>
+    createMockElement(`updates-${f}`)
+  );
+  updatesPills[0].classList.add("selected");
+
   const storage = new Map();
   const spoken = [];
   let cancelCount = 0;
@@ -103,11 +119,13 @@ function loadAppContext({ fetchImpl } = {}) {
     querySelectorAll(selector) {
       if (selector === "#walletFilters .pill") return filterPills;
       if (selector === "#auditFilters .pill") return auditPills;
+      if (selector === "#updatesFilters .pill") return updatesPills;
       return [];
     },
   };
 
   const windowMock = {
+    location: { search: "" },
     speechSynthesis: {
       cancel() {
         cancelCount++;
@@ -118,18 +136,34 @@ function loadAppContext({ fetchImpl } = {}) {
     },
   };
 
+  const RealDate = Date;
+  const DateShim = fixedNow
+    ? class extends RealDate {
+        constructor(...args) {
+          if (args.length === 0) super(fixedNow.getTime());
+          else super(...args);
+        }
+        static now() {
+          return fixedNow.getTime();
+        }
+      }
+    : RealDate;
+
   const context = {
     console,
     setTimeout,
     clearTimeout,
     AbortController,
+    URL,
     URLSearchParams,
     structuredClone,
-    Date,
+    Date: DateShim,
     RegExp,
     JSON,
     Promise,
     Error,
+    Set,
+    navigator: { onLine: true },
     document: documentMock,
     window: windowMock,
     localStorage: {
@@ -151,10 +185,19 @@ function loadAppContext({ fetchImpl } = {}) {
   };
 
   vm.createContext(context);
-  vm.runInContext(scriptSource, context, { filename: "index.html" });
+  vm.runInContext(scriptSource, context, { filename: "public/index.html" });
   context.updateCardCount();
 
-  return { context, elements, filterPills, auditPills, storage, spoken, getCancelCount: () => cancelCount };
+  return {
+    context,
+    elements,
+    filterPills,
+    auditPills,
+    updatesPills,
+    storage,
+    spoken,
+    getCancelCount: () => cancelCount,
+  };
 }
 
 test("parseCsv parses headers, quoted commas, escaped quotes, and CRLF", () => {
@@ -208,7 +251,7 @@ test("Direct Category Rules resolve core spend categories", () => {
 });
 
 test("Merchant-to-Category inference classifies un-overridden merchants", () => {
-  const { context, elements } = loadAppContext();
+  const { context, elements } = loadAppContext({ fixedNow: new Date(2026, 11, 10) });
 
   const cases = [
     ["Ralphs", /Inferred Category/, /Groceries \/ Supermarkets/, /AAA Daily Advantage/],
@@ -296,26 +339,42 @@ test("Voice Out toggle updates button state and speaks lookup results", () => {
   assert.ok(getCancelCount() >= 2);
 });
 
-test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CSV fetch", async () => {
-  const mockCsvs = [
-    "Card Name,Issuer,Network,Annual Fee,Cardholder,Base Earn Rate\nTest Card,Test Bank,Visa,$0,Mark,2% everywhere\n",
-    "Category,#1 Best Card,#1 Earn Rate,#1 Key Condition / Notes,#2 Best Card,#2 Earn Rate,Watch-Out\nEverywhere Else (Catch-All),Test Card,2%,Flat rate,,,\n",
-    "Merchant Name,Keywords / Aliases,Best Card,Effective Rate,Backup Card,MCC / Category Note\nLocal Bakery,bakery,Test Card,2%,None,Test note\n",
-    "Date,Amount,Merchant,Matched Category,Card Used,Cardholder,Recommended Card,Recommended Rate,Status,Missed Cash Back,Notes,Audited At\n2026-12-04,$2.78,CVS,CVS Pharmacy,Discover It,Yael,Chase Freedom Flex,3%,Wrong Card,$0.06,Use Freedom Flex,2026-12-12 13:40\n2026-12-11,$18.66,Katsu Bar,Dining / Restaurants,Discover It,Yael,Chase Freedom Flex,7%,Backup OK,$0.37,Used backup,2026-12-12 13:40\n",
-  ];
-  let call = 0;
+test("loadAppData fetches authenticated /api/data, updates cache/tabs/pending banner, and clears sensitive cache on 401", async () => {
+  const mockPayload = {
+    mode: "sheets",
+    cards: [{ "Card Name": "Test Card", Issuer: "Test Bank", Network: "Visa", "Annual Fee": "$0", Cardholder: "Mark", "Base Earn Rate": "2% everywhere" }],
+    categoryRules: [{ Category: "Everywhere Else (Catch-All)", "#1 Best Card": "Test Card", "#1 Earn Rate": "2%", "#1 Key Condition / Notes": "Flat rate" }],
+    merchantOverrides: [{ "Merchant Name": "Local Bakery", "Keywords / Aliases": "bakery", "Best Card": "Test Card", "Effective Rate": "2%", "Backup Card": "None", "MCC / Category Note": "Test note" }],
+    auditFindings: [
+      { Date: "2026-12-04", Amount: "$2.78", Merchant: "CVS", "Matched Category": "CVS Pharmacy", "Card Used": "Discover It", Cardholder: "Yael", "Recommended Card": "Chase Freedom Flex", "Recommended Rate": "3%", Status: "Wrong Card", "Missed Cash Back": "$0.06", Notes: "Use Freedom Flex", "Audited At": "2026-12-12 13:40" },
+      { Date: "2026-12-11", Amount: "$18.66", Merchant: "Katsu Bar", "Matched Category": "Dining / Restaurants", "Card Used": "Discover It", Cardholder: "Yael", "Recommended Card": "Chase Freedom Flex", "Recommended Rate": "7%", Status: "Backup OK", "Missed Cash Back": "$0.37", Notes: "Used backup", "Audited At": "2026-12-12 13:40" },
+    ],
+    proposedUpdates: [
+      { "Update ID": "upd-1", "Change Type": "Quarterly Category", "Target Tab": "Cards", "Target Key": "Discover It", Field: "Bonus Categories & Multipliers", "Current Value": "Old", "Proposed Value": "New Q1 2027", "Effective Window": "Q1 2027", "Summary / Rationale": "Calendar update", "Source Authority": "Official Issuer", "Source Name": "Discover", "Source URLs": "https://www.discover.com/", "Source Note": "", Status: "Pending" },
+    ],
+  };
+
+  let authed = true;
   const { context, elements, auditPills, storage } = loadAppContext({
-    fetchImpl: async () => ({
-      ok: true,
-      text: async () => mockCsvs[call++] || "",
-    }),
+    fetchImpl: async (url) => {
+      if (String(url).startsWith("/api/auth/session")) {
+        return { ok: true, status: 200, json: async () => ({ authenticated: authed, authEnabled: true, configured: true }) };
+      }
+      if (String(url).startsWith("/api/data")) {
+        return { ok: true, status: 200, json: async () => mockPayload };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
   });
 
-  await context.loadPublishedSheetData();
+  await context.loadAppData();
   assert.equal(elements.get("syncStatus").textContent, "Live Sheet");
   assert.equal(elements.get("cardCount").textContent, "1");
   assert.equal(elements.get("auditCount").textContent, "1");
-  assert.ok(storage.has("which_card_db_v1"));
+  assert.equal(elements.get("updatesCount").textContent, "1");
+  assert.equal(elements.get("pendingUpdatesBanner").classList.contains("show"), true);
+  assert.match(elements.get("pendingUpdatesBanner").textContent, /1 card update ready to review/);
+  assert.ok(storage.has("which_card_db_v2"));
 
   context.quickQuery("Local Bakery");
   assert.match(elements.get("resultBox").innerHTML, /Test Card/);
@@ -333,14 +392,29 @@ test("loadPublishedSheetData updates DB, cache, audit tab, and status on live CS
 
   context.setAuditFilter("ALL", auditPills[3]);
   assert.match(elements.get("auditSummary").textContent, /Showing 2 of 2 audited charges/);
+
+  // Unauthenticated session clears sensitive cached audit & proposal data
+  authed = false;
+  await context.loadAppData();
+  const cachedAfter = JSON.parse(storage.get("which_card_db_v2"));
+  assert.equal(cachedAfter.auditFindings.length, 0);
+  assert.equal(cachedAfter.proposedUpdates.length, 0);
+  assert.equal(elements.get("authView").classList.contains("hidden"), false);
+  assert.equal(elements.get("mainApp").classList.contains("hidden"), true);
 });
 
-test("Teach Exception parses natural language, submits silently to Google Form, and persists local override", async () => {
+test("Teach Exception parses natural language, posts to /api/overrides, and persists local override", async () => {
   const fetchCalls = [];
   const { context, elements, storage } = loadAppContext({
     fetchImpl: async (url, opts) => {
       fetchCalls.push({ url, opts });
-      return { ok: true, text: async () => "" };
+      if (String(url).startsWith("/api/overrides")) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, persisted: true, action: "appended" }) };
+      }
+      if (String(url).startsWith("/api/auth/session")) {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, authEnabled: true }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ mode: "seed", cards: [] }) };
     },
   });
 
@@ -351,18 +425,18 @@ test("Teach Exception parses natural language, submits silently to Google Form, 
   assert.match(proposalHtml, /Ca Del Sole/);
   assert.match(proposalHtml, /Dining \/ Restaurants/);
   assert.match(proposalHtml, /Chase Freedom Flex/);
-  assert.match(proposalHtml, /Save &amp; Send to Sheet/);
+  assert.match(proposalHtml, /Save to Sheet/);
 
-  // Confirm saving locally + silent POST to Google Form
+  // Confirm saving locally + POST to /api/overrides with X-Requested-With: fetch
   await context.confirmTeachRule(true);
   assert.ok(storage.has("which_card_local_overrides_v1"));
-  assert.equal(fetchCalls.length, 1);
-  assert.match(fetchCalls[0].url, /docs\.google\.com\/forms\/d\/e\/.*\/formResponse$/);
+  assert.equal(fetchCalls[0].url, "/api/overrides");
   assert.equal(fetchCalls[0].opts.method, "POST");
-  assert.equal(fetchCalls[0].opts.mode, "no-cors");
-  assert.equal(fetchCalls[0].opts.body.get("entry.801428385"), "Ca Del Sole is a restaurant");
-  assert.match(fetchCalls[0].opts.body.get("entry.1436485248"), /Chase Freedom Flex/);
-  assert.match(elements.get("resultBox").innerHTML, /Exception Queued/);
+  assert.equal(fetchCalls[0].opts.headers["X-Requested-With"], "fetch");
+  const body = JSON.parse(fetchCalls[0].opts.body);
+  assert.equal(body.merchantName, "Ca Del Sole");
+  assert.equal(body.bestCard, "Chase Freedom Flex");
+  assert.match(elements.get("resultBox").innerHTML, /Exception Saved/);
 
   // Subsequent lookup for "Ca Del Sole" resolves immediately via local override
   context.quickQuery("Ca Del Sole");
@@ -446,12 +520,18 @@ test("Generic stopwords like 'service' do not misclassify US Postal Service as S
   assert.doesNotMatch(html, /Streaming Services/);
 });
 
-test("Fix Me button submits structured feedback and supports both logic bugs and overrides", async () => {
+test("Fix Me button submits structured feedback to /api/fix-me and supports both logic bugs and overrides", async () => {
   const fetchCalls = [];
   const { context, elements, storage } = loadAppContext({
     fetchImpl: async (url, opts) => {
       fetchCalls.push({ url, opts });
-      return { ok: true, text: async () => "" };
+      if (String(url).startsWith("/api/fix-me")) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, persisted: true, overrideApplied: true }) };
+      }
+      if (String(url).startsWith("/api/auth/session")) {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, authEnabled: true }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ mode: "seed", cards: [] }) };
     },
   });
 
@@ -464,11 +544,11 @@ test("Fix Me button submits structured feedback and supports both logic bugs and
   // Case 1: Matching-logic feedback (not an override)
   elements.get("fixMeInput").value = "US Postal Service should not match streaming";
   await context.submitFixMeFeedback();
-  assert.equal(fetchCalls.length, 1);
-  assert.match(fetchCalls[0].opts.body.get("entry.801428385"), /^\[FIX ME\] US Postal Service:/);
-  const details1 = JSON.parse(fetchCalls[0].opts.body.get("entry.1436485248"));
-  assert.equal(details1.type, "fix_me");
-  assert.equal(details1.suggestedOverride, null);
+  assert.equal(fetchCalls[0].url, "/api/fix-me");
+  const body1 = JSON.parse(fetchCalls[0].opts.body);
+  assert.match(body1.requestLine, /^\[FIX ME\] US Postal Service:/);
+  assert.equal(body1.details.type, "fix_me");
+  assert.equal(body1.suggestedOverride, null);
   assert.match(elements.get("fixMePanel").innerHTML, /Feedback Sent/);
 
   // Case 2: Direct override via Fix Me ("is a restaurant")
@@ -476,9 +556,116 @@ test("Fix Me button submits structured feedback and supports both logic bugs and
   context.openFixMeForm();
   elements.get("fixMeInput").value = "is a restaurant";
   await context.submitFixMeFeedback();
-  assert.equal(fetchCalls.length, 2);
-  const details2 = JSON.parse(fetchCalls[1].opts.body.get("entry.1436485248"));
-  assert.equal(details2.suggestedOverride.merchantName, "Bistro Unknown");
-  assert.equal(details2.suggestedOverride.bestCard, "Chase Freedom Flex");
+  const fixMeCall2 = fetchCalls.find((c) => c.url === "/api/fix-me" && JSON.parse(c.opts.body).details.query === "Bistro Unknown");
+  assert.ok(fixMeCall2);
+  const body2 = JSON.parse(fixMeCall2.opts.body);
+  assert.equal(body2.suggestedOverride.merchantName, "Bistro Unknown");
+  assert.equal(body2.suggestedOverride.bestCard, "Chase Freedom Flex");
   assert.ok(storage.has("which_card_local_overrides_v1"));
+});
+
+test("Updates tab renders Official Issuer vs Non-Issuer warnings, filters unsafe URLs, and handles Accept/Reject/VALUE_DRIFT", async () => {
+  const decisions = [];
+  let driftOnce = true;
+  let updatesState = [
+    {
+      "Update ID": "upd-official",
+      "Change Type": "Quarterly Category",
+      "Target Tab": "Cards",
+      "Target Key": "Discover It",
+      Field: "Bonus Categories & Multipliers",
+      "Current Value": "Old",
+      "Proposed Value": "Q1 2027 Grocery",
+      "Effective Window": "Q1 2027",
+      "Summary / Rationale": "Official Discover Q1",
+      "Source Authority": "Official Issuer",
+      "Source Name": "Discover",
+      "Source URLs": "https://www.discover.com/calendar\njavascript:alert(1)",
+      "Source Note": "",
+      Status: "Pending",
+    },
+    {
+      "Update ID": "upd-blog",
+      "Change Type": "Earn Rate",
+      "Target Tab": "Cards",
+      "Target Key": "Amex Blue Cash Everyday",
+      Field: "Annual Credits",
+      "Current Value": "None",
+      "Proposed Value": "$84 Disney credit",
+      "Effective Window": "Ongoing",
+      "Summary / Rationale": "Reported by blog",
+      "Source Authority": "Non-Issuer",
+      "Source Name": "Doctor of Credit",
+      "Source URLs": "https://www.doctorofcredit.com/",
+      "Source Note": "Third-party source only",
+      Status: "Pending",
+    },
+  ];
+  const { context, elements } = loadAppContext({
+    fetchImpl: async (url, opts) => {
+      const u = String(url);
+      if (u.startsWith("/api/updates/upd-official/decision")) {
+        const body = JSON.parse(opts.body);
+        decisions.push({ u, body });
+        if (driftOnce) {
+          driftOnce = false;
+          return { ok: false, status: 409, json: async () => ({ code: "VALUE_DRIFT", expected: "Old", actual: "Edited" }) };
+        }
+        updatesState = updatesState.map((row) =>
+          row["Update ID"] === "upd-official" ? { ...row, Status: "Applied" } : row
+        );
+        return { ok: true, status: 200, json: async () => ({ ok: true, status: "Applied" }) };
+      }
+      if (u.startsWith("/api/updates/upd-blog/decision")) {
+        const body = JSON.parse(opts.body);
+        decisions.push({ u, body });
+        updatesState = updatesState.map((row) =>
+          row["Update ID"] === "upd-blog" ? { ...row, Status: "Rejected" } : row
+        );
+        return { ok: true, status: 200, json: async () => ({ ok: true, status: "Rejected" }) };
+      }
+      if (u.startsWith("/api/auth/session")) {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, authEnabled: true }) };
+      }
+      if (u.startsWith("/api/data")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            mode: "sheets",
+            cards: [{ "Card Name": "Discover It", Cardholder: "Yael", Network: "Discover" }],
+            categoryRules: [],
+            merchantOverrides: [],
+            auditFindings: [],
+            proposedUpdates: updatesState,
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+
+  await context.loadAppData();
+  context.switchTab("updates");
+  const html = elements.get("updatesList").innerHTML;
+  assert.match(html, /Official Issuer/);
+  assert.match(html, /Non-Issuer Source/);
+  assert.match(html, /Third-party source only/);
+  assert.match(html, /https:\/\/www\.discover\.com\/calendar/);
+  assert.doesNotMatch(html, /javascript:alert/);
+
+  // First accept hits VALUE_DRIFT (409) -> shows drift box + Force Apply
+  await context.decideUpdate("upd-official", "accept", false);
+  assert.match(elements.get("updatesList").innerHTML, /Value changed in Sheet/);
+  assert.match(elements.get("updatesList").innerHTML, /Force Apply/);
+
+  // Force apply succeeds
+  await context.decideUpdate("upd-official", "accept", true);
+  assert.equal(decisions[1].body.force, true);
+  assert.equal(elements.get("updatesCount").textContent, "1");
+
+  // Reject blog proposal
+  await context.decideUpdate("upd-blog", "reject", false);
+  assert.equal(decisions[2].body.decision, "reject");
+  assert.equal(elements.get("updatesCount").textContent, "0");
 });

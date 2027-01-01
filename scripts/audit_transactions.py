@@ -34,7 +34,11 @@ if str(SCRIPT_DIR) not in sys.path:
 import http_retry  # noqa: E402
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-INDEX_HTML = REPO_ROOT / "index.html"
+INDEX_HTML = (
+    REPO_ROOT / "public" / "index.html"
+    if (REPO_ROOT / "public" / "index.html").is_file()
+    else REPO_ROOT / "index.html"
+)
 DEFAULT_SECRET_PATH = pathlib.Path.home() / ".bestcard" / "simplefin_access_url.txt"
 DEFAULT_ACCOUNT_MAP_PATH = pathlib.Path.home() / ".bestcard" / "account_map.json"
 DEFAULT_SPREADSHEET_ID = "1Bv3QU-Ufbz73ZX9ntPx3gPtH3oZMkNfCoG4IqLrQOcI"
@@ -119,9 +123,12 @@ def extract_js_literal(script_text: str, const_name: str) -> Any:
 
 
 def load_index_metadata(index_path: pathlib.Path = INDEX_HTML) -> tuple[dict, list, dict]:
-    """Read CSV_URLS, MERCHANT_CATEGORY_CLUES, and FALLBACK_DB from index.html."""
+    """Read optional CSV_URLS, MERCHANT_CATEGORY_CLUES, and FALLBACK_DB from index.html."""
     html_text = index_path.read_text(encoding="utf-8")
-    csv_urls = extract_js_literal(html_text, "CSV_URLS")
+    try:
+        csv_urls = extract_js_literal(html_text, "CSV_URLS")
+    except ValueError:
+        csv_urls = {}
     clues = extract_js_literal(html_text, "MERCHANT_CATEGORY_CLUES")
     fallback_db = extract_js_literal(html_text, "FALLBACK_DB")
     return csv_urls, clues, fallback_db
