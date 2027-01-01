@@ -68,7 +68,7 @@ PRIMARY_KEY_BY_TAB = {
 
 ISSUER_FETCH_TIMEOUT_SECONDS = 20.0
 MAX_ISSUER_TEXT_BYTES = 12_000
-DEFAULT_GEMINI_MODELS = ("gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")
+DEFAULT_GEMINI_MODELS = ("gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest")
 
 OFFICIAL_ISSUER_DOMAINS: dict[str, tuple[str, ...]] = {
     "AAA Daily Advantage": ("aaa.com", "breadfinancial.com", "comenity.net"),
@@ -95,7 +95,7 @@ ISSUER_SOURCES: dict[str, list[str]] = {
         "https://finance.aaa.com/credit-card",
     ],
     "Amazon Prime Visa": [
-        "https://creditcards.chase.com/cash-back-credit-cards/amazon-prime-visa",
+        "https://creditcards.chase.com/cash-back-credit-cards/prime-visa",
     ],
     "Amex Blue Cash Everyday": [
         "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
@@ -407,7 +407,15 @@ def call_gemini_research(
         "(Card Name / Category / Merchant Name), and exact existing column header Field.\n"
         "4. Include the exact direct source URL(s) in source_urls (prefer issuer URLs, "
         "not search redirect links).\n"
-        "5. Return ONLY a JSON array (no markdown prose). Return [] if everything is accurate.\n\n"
+        "5. Do NOT propose expiring, removing, or replacing any promo/rate whose end date "
+        "is on or after Today (e.g., an intro rate valid through Jan 31, 2027 is still active "
+        "on Jan 1, 2027 — leave it in place until after its end date).\n"
+        "6. Do NOT drop valid ongoing `#2 Best Card` backup options when cleaning up expired "
+        "quarterly text.\n"
+        "7. Keep `#1 Best Card` values as canonical card names from `Cards` (put quarter "
+        "windows like `5% (Q1 2027)` in `#1 Earn Rate` / notes rather than inventing "
+        "non-canonical card names).\n"
+        "8. Return ONLY a JSON array (no markdown prose). Return [] if everything is accurate.\n\n"
         "Each JSON object MUST have keys:\n"
         '  "change_type": "Quarterly Category" | "Earn Rate" | "Benefit / Credit" | "Cap / Fee" | "Promo Expiry",\n'
         '  "target_tab": "Cards" | "Category_Rules" | "Merchant_Overrides",\n'
@@ -444,8 +452,8 @@ def call_gemini_research(
                 req,
                 service="gemini",
                 operation=f"POST models/{model}:generateContent (grounded)",
-                timeout=90.0,
-                max_retries=2,
+                timeout=45.0,
+                max_retries=1,
                 opener=opener,
             )
             body = json.loads(raw_bytes.decode("utf-8"))
