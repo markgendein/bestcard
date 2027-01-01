@@ -226,6 +226,150 @@ class TestAuditTransactions(unittest.TestCase):
         self.assertEqual(findings[0]["Status"], "Review")
         self.assertEqual(findings[0]["Missed Cash Back"], "$0.00")
 
+    def test_rotating_quarter_rates_freedom_legacy_and_flex(self):
+        # Mirror live Cards sheet wording where Legacy only lists Q1 2027 while Flex keeps Q4 2026 history
+        cards = []
+        for c in self.db["cards"]:
+            copy = dict(c)
+            if copy.get("Card Name") == "Chase Freedom Flex":
+                copy["Merchant-Specific Bonuses"] = (
+                    "2026 Q Categories: Q1=Grocery, Streaming, Wholesale; "
+                    "Q2=Gas/EV, Home Improvement, Transit; Q3=Walmart, Grocery, Gas; "
+                    "Q4=Dining, Grocery, Donations. Q1 2027=Grocery, Streaming."
+                )
+            elif copy.get("Card Name") == "Chase Freedom (Legacy)":
+                copy["Merchant-Specific Bonuses"] = (
+                    "Same quarterly categories as Freedom Flex (Q1 2027: Grocery, Streaming)"
+                )
+            elif copy.get("Card Name") == "Discover It":
+                copy["Merchant-Specific Bonuses"] = (
+                    "2026 Q Categories: Q1=Grocery, Streaming, Wholesale; "
+                    "Q2=Gas/EV, Home Improvement, Transit; Q3=Gas, Transportation, Drug Stores; "
+                    "Q4=Restaurants, Entertainment, Utilities. Q1 2027=Grocery, Home Improvement, Department Stores."
+                )
+            cards.append(copy)
+
+        # Case 1: Live 3% ongoing Dining rule -> Dec 24, 2026 In-N-Out on Freedom Legacy is 5% (OK (Tie), $0.00)
+        rules_ongoing = []
+        for r in self.db["categoryRules"]:
+            rc = dict(r)
+            if "dining" in (rc.get("Category") or "").lower():
+                rc["#1 Best Card"] = "Chase Freedom Flex"
+                rc["#1 Earn Rate"] = "3% ongoing"
+                rc["#2 Best Card"] = "Sam's Club Mastercard"
+                rc["#2 Earn Rate"] = "3% ongoing"
+            rules_ongoing.append(rc)
+
+        db_ongoing = {
+            "cards": cards,
+            "categoryRules": rules_ongoing,
+            "merchantOverrides": self.db["merchantOverrides"],
+        }
+        dining_rec = {
+            "category": "Dining / Restaurants",
+            "bestCard": "Chase Freedom Flex",
+            "rate": "3% ongoing",
+            "backupCard": "Sam's Club Mastercard",
+            "backupRate": "3% ongoing",
+        }
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing, "Chase Freedom (Legacy)", dining_rec, as_of=datetime.date(2026, 12, 24)
+            ),
+            5.0,
+        )
+        # In Q1 2027, Streaming is 5% on Freedom Legacy while Dining drops back to 1%
+        streaming_rec = {
+            "category": "Streaming Services",
+            "bestCard": "Chase Sapphire Preferred",
+            "rate": "3x",
+            "backupCard": "",
+            "backupRate": "",
+        }
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing, "Chase Freedom (Legacy)", streaming_rec, as_of=datetime.date(2027, 1, 15)
+            ),
+            5.0,
+        )
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing, "Chase Freedom (Legacy)", dining_rec, as_of=datetime.date(2027, 1, 15)
+            ),
+            1.0,
+        )
+        # Freedom Flex earns 7% dining in Q4 2026 and 3% dining in Q1 2027
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing,
+                "Chase Freedom Flex",
+                {"category": "Dining / Restaurants", "bestCard": "Other", "rate": "8%", "backupCard": "", "backupRate": ""},
+                as_of=datetime.date(2026, 12, 24),
+            ),
+            7.0,
+        )
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing,
+                "Chase Freedom Flex",
+                {"category": "Dining / Restaurants", "bestCard": "Other", "rate": "8%", "backupCard": "", "backupRate": ""},
+                as_of=datetime.date(2027, 1, 15),
+            ),
+            3.0,
+        )
+        # Discover It earns 5% restaurants in Q4 2026 and 1% in Q1 2027
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing,
+                "Discover It",
+                {"category": "Dining / Restaurants", "bestCard": "Other", "rate": "8%", "backupCard": "", "backupRate": ""},
+                as_of=datetime.date(2026, 12, 24),
+            ),
+            5.0,
+        )
+        self.assertEqual(
+            audit.estimate_used_rate_pct(
+                db_ongoing,
+                "Discover It",
+                {"category": "Dining / Restaurants", "bestCard": "Other", "rate": "8%", "backupCard": "", "backupRate": ""},
+                as_of=datetime.date(2027, 1, 15),
+            ),
+            1.0,
+        )
+
+        payload = {
+            "accounts": [
+                {
+                    "id": "acc-freedom",
+                    "name": "Chase Freedom (Legacy)",
+                    "org": {"name": "Chase Bank", "domain": "www.chase.com"},
+                    "transactions": [
+                        {
+                            "id": "t-innout",
+                            "posted": self._ts(2026, 12, 24),
+                            "amount": "-46.64",
+                            "payee": "In-N-Out Burger",
+                            "description": "IN-N-OUT BURGER #123",
+                        }
+                    ],
+                }
+            ]
+        }
+        findings_ongoing = audit.audit_accounts(payload, db_ongoing, self.clues, audited_at="2027-01-01 12:00")
+        self.assertEqual(findings_ongoing[0]["Status"], "OK (Tie)")
+        self.assertEqual(findings_ongoing[0]["Missed Cash Back"], "$0.00")
+
+        # Case 2: Against a 7% Q4 2026 Dining rule -> estimates 5% (missed $0.93, not $2.80 at 1%)
+        db_q4 = {
+            "cards": cards,
+            "categoryRules": self.db["categoryRules"],
+            "merchantOverrides": self.db["merchantOverrides"],
+        }
+        findings_q4 = audit.audit_accounts(payload, db_q4, self.clues, audited_at="2026-12-26 12:00")
+        self.assertEqual(findings_q4[0]["Status"], "Wrong Card")
+        self.assertEqual(findings_q4[0]["Missed Cash Back"], "$0.93")
+        self.assertIn("est. 5% vs 7%", findings_q4[0]["Notes"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -2,6 +2,41 @@ const TRANSIENT_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_TIMEOUT_MS = 12_000;
 const DEFAULT_BACKOFF_MS = [300, 900];
 
+export class UpstreamHttpError extends Error {
+  readonly status: number;
+  readonly service: string;
+  readonly retryAfterSeconds?: number;
+  readonly bodySnippet: string;
+
+  constructor(
+    service: string,
+    status: number,
+    message: string,
+    options: { retryAfterSeconds?: number; bodySnippet?: string } = {}
+  ) {
+    super(message);
+    this.name = "UpstreamHttpError";
+    this.service = service;
+    this.status = status;
+    this.retryAfterSeconds = options.retryAfterSeconds;
+    this.bodySnippet = options.bodySnippet ?? "";
+  }
+}
+
+export function parseRetryAfterSeconds(response: Response): number | undefined {
+  const raw = response.headers.get("Retry-After");
+  if (!raw) return undefined;
+  const seconds = Number(raw.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.ceil(seconds);
+  }
+  const dateMs = Date.parse(raw.trim());
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, Math.ceil((dateMs - Date.now()) / 1000));
+  }
+  return undefined;
+}
+
 export interface RetryOptions {
   service: string;
   op: string;
@@ -28,13 +63,9 @@ function isTimeoutError(err: unknown): boolean {
 }
 
 function parseRetryAfterMs(response: Response): number | null {
-  const raw = response.headers.get("Retry-After");
-  if (!raw) return null;
-  const seconds = Number(raw.trim());
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.min(seconds * 1000, 5_000);
-  }
-  return null;
+  const seconds = parseRetryAfterSeconds(response);
+  if (seconds === undefined) return null;
+  return Math.min(seconds * 1000, 5_000);
 }
 
 export async function fetchWithRetry(

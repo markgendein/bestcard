@@ -1,4 +1,4 @@
-import { fetchWithRetry } from "../lib/http.ts";
+import { fetchWithRetry, parseRetryAfterSeconds, UpstreamHttpError } from "../lib/http.ts";
 import { getGoogleAccessToken, type GoogleAuthCredentials } from "./googleAuth.ts";
 
 export const OVERRIDE_HEADERS = [
@@ -199,7 +199,14 @@ export class GoogleSheetsClient {
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new Error(`Google Sheets API error (${res.status}): ${body}`);
+      const retryAfterSeconds =
+        parseRetryAfterSeconds(res) ?? (res.status === 429 ? 60 : undefined);
+      throw new UpstreamHttpError(
+        "Google Sheets",
+        res.status,
+        `Google Sheets API error (${res.status}): ${body}`,
+        { retryAfterSeconds, bodySnippet: body.slice(0, 240) }
+      );
     }
     return res;
   }

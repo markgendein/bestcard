@@ -1,4 +1,4 @@
-import { fetchWithRetry, safeExternalUrl } from "./http.ts";
+import { fetchWithRetry, parseRetryAfterSeconds, safeExternalUrl, UpstreamHttpError } from "./http.ts";
 
 const DEFAULT_CLASSIFY_MODELS = ["gemini-3.1-flash-lite", "gemini-flash-lite-latest"];
 const CLASSIFY_TIMEOUT_MS = 9_000;
@@ -202,6 +202,17 @@ export async function classifyMerchantWithGemini(
 
       if (!res.ok) {
         const body = await res.text().catch(() => "");
+        if (res.status === 429) {
+          throw new UpstreamHttpError(
+            "Gemini",
+            429,
+            `Gemini rate limit (429): ${body.slice(0, 200)}`,
+            {
+              retryAfterSeconds: parseRetryAfterSeconds(res) ?? 30,
+              bodySnippet: body.slice(0, 200),
+            }
+          );
+        }
         throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 200)}`);
       }
 

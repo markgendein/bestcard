@@ -475,5 +475,31 @@ describe("Worker API routes", () => {
       { fetchFn: makeFakeSheetsFetch(auditState) }
     );
     assert.equal(missingDismiss.status, 404);
+
+    // 4. Upstream Google Sheets 429 propagates HTTP 429 + Retry-After + RATE_LIMITED
+    const rateLimitedFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ error: { message: "Quota exceeded" } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "45" },
+      });
+    const rlRes = await handleApiRequest(
+      new Request("https://bestcard.markgendein.workers.dev/api/data", {
+        headers: { Cookie: cookie },
+      }),
+      makeEnv(),
+      { fetchFn: rateLimitedFetch }
+    );
+    assert.equal(rlRes.status, 429);
+    assert.equal(rlRes.headers.get("Retry-After"), "45");
+    const rlData = (await rlRes.json()) as {
+      code?: string;
+      service?: string;
+      retryAfterSeconds?: number;
+      requestId?: string;
+    };
+    assert.equal(rlData.code, "RATE_LIMITED");
+    assert.equal(rlData.service, "Google Sheets");
+    assert.equal(rlData.retryAfterSeconds, 45);
+    assert.ok(rlData.requestId);
   });
 });

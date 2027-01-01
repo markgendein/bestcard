@@ -189,6 +189,7 @@ class TestPwaAssetsAndHtml(unittest.TestCase):
             "syncStatus",
             "signOutBtn",
             "offlineBanner",
+            "appAlertBanner",
             "authView",
             "authErrorBox",
             "mainApp",

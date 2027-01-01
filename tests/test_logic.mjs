@@ -60,6 +60,8 @@ function loadAppContext({ fetchImpl, fixedNow } = {}) {
     "syncStatus",
     "signOutBtn",
     "offlineBanner",
+    "appAlertBanner",
+    "appAlertText",
     "authView",
     "authErrorBox",
     "mainApp",
@@ -771,4 +773,63 @@ test("Updates tab renders Official Issuer vs Non-Issuer warnings, filters unsafe
   await context.decideUpdate("upd-blog", "reject", false);
   assert.equal(decisions[2].body.decision, "reject");
   assert.equal(elements.get("updatesCount").textContent, "0");
+});
+
+test("decideUpdate preserves TARGET_ROW_NOT_FOUND and 429 RATE_LIMITED backoff messages after render", async () => {
+  const { context, elements } = loadAppContext({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.startsWith("/api/updates/upd-stale/decision")) {
+        return {
+          ok: false,
+          status: 404,
+          headers: { get: (k) => (k === "X-Request-Id" ? "req-404" : null) },
+          json: async () => ({ code: "TARGET_ROW_NOT_FOUND", error: 'Row "Old Name" not found in "Merchant_Overrides".' }),
+        };
+      }
+      if (u.startsWith("/api/updates/upd-429/decision")) {
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: (k) => (k === "Retry-After" ? "60" : null) },
+          json: async () => ({ code: "RATE_LIMITED", error: "Rate limit reached for Google Sheets.", retryAfterSeconds: 60 }),
+        };
+      }
+      if (u.startsWith("/api/auth/session")) {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, authEnabled: true }) };
+      }
+      if (u.startsWith("/api/data")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            mode: "sheets",
+            cards: [{ "Card Name": "Discover It", Cardholder: "Yael", Network: "Discover" }],
+            categoryRules: [],
+            merchantOverrides: [],
+            auditFindings: [],
+            proposedUpdates: [
+              { "Update ID": "upd-stale", "Target Tab": "Merchant_Overrides", "Target Key": "Old Name", Field: "Effective Rate", "Current Value": "a", "Proposed Value": "b", "Source Authority": "Official Issuer", Status: "Pending" },
+              { "Update ID": "upd-429", "Target Tab": "Cards", "Target Key": "Discover It", Field: "Notes", "Current Value": "a", "Proposed Value": "b", "Source Authority": "Official Issuer", Status: "Pending" },
+            ],
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+
+  await context.loadAppData();
+  context.switchTab("updates");
+
+  await context.decideUpdate("upd-stale", "accept", false);
+  assert.match(elements.get("updatesList").innerHTML, /renamed or deleted/);
+  assert.match(elements.get("updatesList").innerHTML, /req-404/);
+  assert.equal(elements.get("appAlertBanner").classList.contains("show"), true);
+  assert.match(elements.get("appAlertText").textContent, /renamed or deleted/);
+
+  await context.decideUpdate("upd-429", "accept", false);
+  assert.match(elements.get("updatesList").innerHTML, /Wait ~60s/);
+  assert.equal(elements.get("appAlertBanner").classList.contains("ratelimit"), true);
+  assert.match(elements.get("appAlertText").textContent, /wait ~60s/);
 });

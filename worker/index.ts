@@ -8,6 +8,7 @@ import {
 } from "./auth/googleOAuth.ts";
 import { isSameOriginRequest } from "./auth/session.ts";
 import { classifyMerchantWithGemini } from "./lib/classifyMerchant.ts";
+import { UpstreamHttpError } from "./lib/http.ts";
 import {
   GoogleSheetsClient,
   type MerchantOverrideInput,
@@ -601,6 +602,32 @@ export async function handleApiRequest(
 
     return finalize(jsonResponse({ error: `Route not found: ${pathname}` }, 404));
   } catch (err) {
+    if (err instanceof UpstreamHttpError && err.status === 429) {
+      const retryAfterSeconds = err.retryAfterSeconds ?? 60;
+      console.error(
+        JSON.stringify({
+          event: "rate_limited",
+          requestId,
+          service: err.service,
+          retryAfterSeconds,
+          method: request.method,
+          path: pathname,
+        })
+      );
+      const res = jsonResponse(
+        {
+          error: `Rate limit reached for ${err.service}. Please wait ~${retryAfterSeconds} seconds and try again.`,
+          code: "RATE_LIMITED",
+          service: err.service,
+          retryAfterSeconds,
+          requestId,
+        },
+        429
+      );
+      res.headers.set("Retry-After", String(retryAfterSeconds));
+      return finalize(res);
+    }
+
     const message = err instanceof Error ? err.message : String(err);
     console.error(
       JSON.stringify({
@@ -611,7 +638,7 @@ export async function handleApiRequest(
         error: message,
       })
     );
-    return finalize(jsonResponse({ error: message }, 500));
+    return finalize(jsonResponse({ error: message, requestId }, 500));
   }
 }
 

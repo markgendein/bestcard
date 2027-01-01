@@ -665,10 +665,86 @@ def parse_rate_pct(rate_text: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def _extract_quarter_segments(text: str, year: int, q_num: int) -> list[str]:
+    """Extract rotating category list strings for a specific (year, quarter) from card text."""
+    if not text:
+        return []
+    hits: list[str] = []
+    # Pattern 1: "Q4 2026=Dining, Grocery" or "Q4 2026: Restaurants, Utilities"
+    for m in re.finditer(rf"\bq{q_num}\s+{year}\s*[:=]\s*([^.;)]+)", text, re.I):
+        hits.append(m.group(1).strip().lower())
+    # Pattern 2: "2026 Q Categories: Q1=...; Q4=Dining, Grocery, Donations."
+    for block in re.finditer(
+        rf"\b{year}\s+q(?:uarter(?:ly)?)?\s*categories\s*[:=]\s*([^.)]+)",
+        text,
+        re.I,
+    ):
+        for m in re.finditer(rf"\bq{q_num}\s*[:=]\s*([^;.)]+)", block.group(1), re.I):
+            hits.append(m.group(1).strip().lower())
+    return hits
+
+
+def _rotating_quarter_categories(
+    db: dict[str, list[dict[str, str]]],
+    card_lower: str,
+    as_of: datetime.date | None,
+) -> str:
+    """Return lowercased rotating category text active for card_lower on as_of date."""
+    if as_of is None:
+        return ""
+    q_num = ((as_of.month - 1) // 3) + 1
+    year = as_of.year
+    texts: list[str] = []
+    for c in db.get("cards", []):
+        name = (c.get("Card Name") or "").lower().strip()
+        is_target = name == card_lower
+        # Chase Freedom (Legacy) mirrors Freedom Flex's quarterly categories; consult Flex
+        # so historical quarters still resolve even after Legacy's cell drops past quarters.
+        is_flex_mirror = (
+            "freedom" in card_lower
+            and "flex" not in card_lower
+            and "freedom flex" in name
+        )
+        if is_target or is_flex_mirror:
+            for field in ("Merchant-Specific Bonuses", "Bonus Categories & Multipliers", "Notes"):
+                val = c.get(field) or ""
+                if val:
+                    texts.append(val)
+    segments: list[str] = []
+    for t in texts:
+        segments.extend(_extract_quarter_segments(t, year, q_num))
+    return "; ".join(segments)
+
+
+def _category_in_rotating(cat: str, rotating: str) -> bool:
+    """Return True if a matched category overlaps the card's active rotating categories."""
+    if not cat or not rotating:
+        return False
+    checks = (
+        (("dining", "restaurant", "starbucks"), r"dining|restaurant"),
+        (("grocer", "supermarket", "trader joe", "gelson"), r"grocer"),
+        (("streaming", "netflix", "disney", "hulu"), r"streaming"),
+        (("gas", "ev charging", "chevron", "shell", "mobil"), r"\b(?:gas|ev)\b"),
+        (("home improvement", "home depot", "lowe"), r"home\s+improvement"),
+        (("walmart",), r"walmart"),
+        (("costco", "sam's club", "wholesale"), r"wholesale"),
+        (("drugstore", "pharmac", "cvs", "walgreens"), r"drug"),
+        (("department", "dept store"), r"dep(?:t|artment)"),
+        (("utilities",), r"utilit"),
+        (("entertainment",), r"entertainment"),
+        (("transit", "transportation"), r"transit|transport"),
+    )
+    for cat_keys, rot_pattern in checks:
+        if any(k in cat for k in cat_keys) and re.search(rot_pattern, rotating):
+            return True
+    return False
+
+
 def estimate_used_rate_pct(
     db: dict[str, list[dict[str, str]]],
     card_used: str,
     rec: dict[str, str],
+    as_of: datetime.date | None = None,
 ) -> float:
     """Estimate earn rate (%) of card_used for the matched category/merchant."""
     if _card_matches_field(card_used, rec.get("bestCard", "")):
@@ -690,11 +766,23 @@ def estimate_used_rate_pct(
     bonus_text = (card_row.get("Bonus Categories & Multipliers") or "").lower() if card_row else ""
     merchant_text = (card_row.get("Merchant-Specific Bonuses") or "").lower() if card_row else ""
 
+    # Quarter-aware rotating category earn rates (Freedom Legacy, Freedom Flex, Discover It)
+    rotating = _rotating_quarter_categories(db, card_lower, as_of)
+    in_rotating = _category_in_rotating(cat, rotating)
+    if "freedom" in card_lower and "flex" not in card_lower and in_rotating:
+        return 5.0
+    if "freedom flex" in card_lower and in_rotating:
+        if any(k in cat for k in ("dining", "restaurant", "starbucks")):
+            return 7.0
+        return 5.0
+    if "discover" in card_lower and in_rotating:
+        return 5.0
+
     # Category-specific earn rates for cards in the household portfolio
     if any(k in cat for k in ("dining", "restaurant", "starbucks")):
         if "freedom flex" in card_lower:
-            return 7.0 if "7%" in (bonus_text + merchant_text) else 3.0
-        if "discover" in card_lower and "restaurant" in (bonus_text + merchant_text):
+            return 7.0 if (as_of is None and "7%" in (bonus_text + merchant_text)) else 3.0
+        if "discover" in card_lower and as_of is None and "restaurant" in (bonus_text + merchant_text):
             return 5.0
         if "sapphire preferred" in card_lower or "sam's club" in card_lower:
             return 3.0
@@ -703,7 +791,7 @@ def estimate_used_rate_pct(
     elif any(k in cat for k in ("grocer", "supermarket", "trader joe")):
         if "aaa daily" in card_lower:
             return 5.0
-        if "freedom" in card_lower and "q4" in merchant_text and "grocery" in merchant_text:
+        if "freedom" in card_lower and as_of is None and "q4" in merchant_text and "grocery" in merchant_text:
             return 5.0
         if "blue cash everyday" in card_lower:
             return 3.0
@@ -743,7 +831,11 @@ def estimate_used_rate_pct(
         if "sapphire preferred" in card_lower:
             return 3.0
     elif "utilities" in cat or "entertainment" in cat:
-        if "discover" in card_lower and ("utilities" in (bonus_text + merchant_text) or "entertainment" in (bonus_text + merchant_text)):
+        if (
+            "discover" in card_lower
+            and as_of is None
+            and ("utilities" in (bonus_text + merchant_text) or "entertainment" in (bonus_text + merchant_text))
+        ):
             return 5.0
 
     # Fall back to card's Base Earn Rate
@@ -854,7 +946,7 @@ def audit_accounts(
 
             offer_hit = offer_matches.get(str(t.get("id") or ""))
             best_pct = parse_rate_pct(rec["rate"])
-            used_pct = estimate_used_rate_pct(db, card_used, rec)
+            used_pct = estimate_used_rate_pct(db, card_used, rec, as_of=tx_date)
             missed_dollars = 0.0
             rate_summary = ""
             if best_pct is not None and best_pct > used_pct:

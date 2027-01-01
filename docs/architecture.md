@@ -142,6 +142,7 @@ sequenceDiagram
   - `event: "upstream_retry"` / `"upstream_error"` — `requestId`, `service`, `op`, `status`, `durationMs`, `attempt`, `totalAttempts`.
   - `event: "oauth_callback_error"` / `"oauth_callback_denied"` — reason/email without tokens or secrets.
   - `event: "api_error"` — unhandled exceptions with `requestId` and error message.
+  - `event: "rate_limited"` — upstream HTTP `429` (Google Sheets / Gemini), returned as HTTP `429` with `Retry-After`, `code: "RATE_LIMITED"`, `retryAfterSeconds`, and `requestId` so the PWA displays a live countdown backoff banner.
 - **Troubleshooting flow:** Capture the `X-Request-Id` from browser DevTools Network tab (or response header) and filter Cloudflare Dashboard → Workers → `bestcard` → Observability / Logs by `requestId`.
 
 ### GitHub Actions Logs (`markgendein/bestcard-sync`)

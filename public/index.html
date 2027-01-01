@@ -149,6 +149,16 @@
     .banner.offline {
       background: var(--warn-bg); border: 1px solid #fde68a; color: var(--warn-text);
     }
+    .banner.error {
+      background: var(--danger-soft); border: 1px solid #fecaca; color: var(--danger);
+    }
+    .banner.ratelimit {
+      background: var(--warn-bg); border: 1px solid #fbbf24; color: var(--warn-text);
+    }
+    .banner-dismiss {
+      background: transparent; border: none; color: inherit; font-weight: 700;
+      cursor: pointer; padding: 2px 6px; font-size: 0.9rem;
+    }
     .auth-card {
       background: var(--surface); border-radius: 16px; padding: 24px 20px;
       border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
@@ -219,6 +229,7 @@
     </header>
 
     <div id="offlineBanner" class="banner offline">Offline — showing cached data. Saving &amp; update actions are disabled.</div>
+    <div id="appAlertBanner" class="banner error"><span id="appAlertText"></span><button class="banner-dismiss" onclick="clearAppAlert()" aria-label="Dismiss alert">✕</button></div>
 
     <div id="authView" class="auth-card hidden">
       <h2>Sign in to Which Card?</h2>
@@ -503,6 +514,8 @@
     let auditFilter = "WRONG";
     let updatesFilter = "PENDING";
     let updateDriftState = {};
+    let updateErrorState = {};
+    let appAlertTimer = null;
     let busyUpdateIds = new Set();
     let isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
     let pendingRuleDraft = null;
@@ -941,6 +954,58 @@
       }
     }
 
+    function clearAppAlert() {
+      if (appAlertTimer) {
+        clearInterval(appAlertTimer);
+        appAlertTimer = null;
+      }
+      const banner = document.getElementById("appAlertBanner");
+      const textEl = document.getElementById("appAlertText");
+      if (banner) {
+        banner.classList.remove("show", "error", "ratelimit");
+        banner.classList.add("error");
+      }
+      if (textEl) textEl.textContent = "";
+    }
+
+    function showAppAlert(message, options = {}) {
+      if (appAlertTimer) {
+        clearInterval(appAlertTimer);
+        appAlertTimer = null;
+      }
+      const banner = document.getElementById("appAlertBanner");
+      const textEl = document.getElementById("appAlertText");
+      if (!banner || !textEl) return;
+      const kind = options.kind === "ratelimit" ? "ratelimit" : "error";
+      banner.classList.remove("error", "ratelimit");
+      banner.classList.add(kind, "show");
+
+      const retrySecs = Number(options.retryAfterSeconds);
+      if (Number.isFinite(retrySecs) && retrySecs > 0) {
+        let remaining = Math.ceil(retrySecs);
+        const render = () => {
+          if (remaining > 0) {
+            textEl.textContent = `⏳ ${message} (wait ~${remaining}s)`;
+          } else {
+            textEl.textContent = `Ready to retry: ${message}`;
+            if (appAlertTimer) {
+              clearInterval(appAlertTimer);
+              appAlertTimer = null;
+            }
+          }
+        };
+        render();
+        if (typeof setInterval === "function") {
+          appAlertTimer = setInterval(() => {
+            remaining -= 1;
+            render();
+          }, 1000);
+        }
+      } else {
+        textEl.textContent = message;
+      }
+    }
+
     async function fetchJsonWithTimeout(url, options = {}, ms = 10000) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ms);
@@ -951,7 +1016,13 @@
         try {
           data = await res.json();
         } catch (e) {}
-        return { ok: res.ok, status: res.status, data };
+        const retryHeader = res.headers?.get ? res.headers.get("Retry-After") : null;
+        const retryNum = retryHeader ? Number(retryHeader) : NaN;
+        const retryAfterSeconds = Number.isFinite(Number(data?.retryAfterSeconds))
+          ? Number(data.retryAfterSeconds)
+          : (Number.isFinite(retryNum) && retryNum > 0 ? Math.ceil(retryNum) : undefined);
+        const requestId = res.headers?.get ? (res.headers.get("X-Request-Id") || data?.requestId || "") : (data?.requestId || "");
+        return { ok: res.ok, status: res.status, data, retryAfterSeconds, requestId };
       } finally {
         clearTimeout(timer);
       }
@@ -1324,7 +1395,12 @@
         throw new Error("Authentication required");
       }
       if (!res.ok) {
-        throw new Error(res.data?.error || `HTTP ${res.status}`);
+        const msg = res.data?.error || `HTTP ${res.status}`;
+        showAppAlert(
+          res.status === 429 ? (res.data?.error || "Rate limit reached") : `Save failed: ${msg}`,
+          { kind: res.status === 429 ? "ratelimit" : "error", retryAfterSeconds: res.status === 429 ? (res.retryAfterSeconds || 60) : undefined }
+        );
+        throw new Error(msg);
       }
       return res.data;
     }
@@ -1549,7 +1625,9 @@
         );
         if (seq !== lookupSeq) return; // stale response superseded by newer search
         if (!res.ok || !res.data || !res.data.category) {
-          throw new Error(res.data?.error || `HTTP ${res.status}`);
+          const err = new Error(res.data?.error || `HTTP ${res.status}`);
+          if (res.status === 429) err.retryAfterSeconds = res.retryAfterSeconds || 30;
+          throw err;
         }
         const ai = res.data;
         const matchedRule = findCategoryRule(ai.category)
@@ -1590,6 +1668,12 @@
       } catch (err) {
         if (seq !== lookupSeq) return;
         const offlineNote = `AI merchant lookup unavailable (${err?.message || "offline"}) — showing catch-all card.`;
+        if (err?.retryAfterSeconds) {
+          showAppAlert(err.message || "AI lookup rate limit reached", {
+            kind: "ratelimit",
+            retryAfterSeconds: err.retryAfterSeconds
+          });
+        }
         renderResult({
           source: "Catch-All Default",
           inferredCategory: "Uncategorized / General Spend",
@@ -1810,7 +1894,12 @@
           return;
         }
         if (!res.ok) {
-          throw new Error(res.data?.error || `HTTP ${res.status}`);
+          const msg = res.data?.error || `HTTP ${res.status}`;
+          showAppAlert(
+            res.status === 429 ? msg : `Feedback failed: ${msg}`,
+            { kind: res.status === 429 ? "ratelimit" : "error", retryAfterSeconds: res.status === 429 ? (res.retryAfterSeconds || 60) : undefined }
+          );
+          throw new Error(msg);
         }
         const localNote = candidateRule && candidateRule.resolved
           ? ` Also saved "${candidateRule.merchantName}" → ${candidateRule.bestCard} to Merchant_Overrides.`
@@ -1981,7 +2070,12 @@
           return;
         }
         if (!res.ok) {
-          document.getElementById("auditSummary").textContent = `Dismiss failed: ${res.data?.error || `HTTP ${res.status}`}`;
+          const msg = res.data?.error || `HTTP ${res.status}`;
+          showAppAlert(
+            res.status === 429 ? msg : `Dismiss failed: ${msg}`,
+            { kind: res.status === 429 ? "ratelimit" : "error", retryAfterSeconds: res.status === 429 ? (res.retryAfterSeconds || 60) : undefined }
+          );
+          document.getElementById("auditSummary").textContent = `Dismiss failed: ${msg}`;
           return;
         }
         item["Status"] = "Dismissed";
@@ -2051,6 +2145,13 @@
         const driftHtml = drift
           ? `<div class="drift-box"><strong>Value changed in Sheet:</strong> Expected <em>${escapeHtml(drift.expected || "(empty)")}</em>, found <em>${escapeHtml(drift.actual || "(empty)")}</em>.</div>`
           : "";
+        const errInfo = updateErrorState[id];
+        const errHint = errInfo?.code === "TARGET_ROW_NOT_FOUND"
+          ? " This row was renamed or deleted in the Sheet — tap ❌ Reject to clear this stale proposal."
+          : (errInfo?.retryAfterSeconds ? ` Wait ~${errInfo.retryAfterSeconds}s and try again.` : "");
+        const errHtml = errInfo
+          ? `<div class="drift-box"><strong>Could not apply:</strong> ${escapeHtml(errInfo.message)}${escapeHtml(errHint)}${errInfo.requestId ? ` <span class="muted-note">(req ${escapeHtml(errInfo.requestId)})</span>` : ""}</div>`
+          : "";
         const isBusy = busyUpdateIds.has(id);
         const disabledAttr = (isBusy || !isOnline) ? "disabled" : "";
         const safeIdJs = escapeHtml(id).replace(/'/g, "\\'");
@@ -2086,6 +2187,7 @@
             ${nonIssuerWarn}
             ${linksHtml}
             ${driftHtml}
+            ${errHtml}
             ${actionsHtml}
           </div>
         `;
@@ -2112,6 +2214,7 @@
           return;
         }
         if (res.status === 409 && res.data?.code === "VALUE_DRIFT") {
+          delete updateErrorState[updateId];
           updateDriftState[updateId] = {
             expected: res.data.expected ?? "",
             actual: res.data.actual ?? ""
@@ -2119,10 +2222,27 @@
           return;
         }
         if (!res.ok) {
-          document.getElementById("updatesSummary").textContent = `Error: ${res.data?.error || `HTTP ${res.status}`}`;
+          const code = res.data?.code || "";
+          const retrySecs = res.status === 429 ? (res.retryAfterSeconds || 60) : undefined;
+          const message = res.data?.error || `HTTP ${res.status}`;
+          updateErrorState[updateId] = {
+            code,
+            message,
+            retryAfterSeconds: retrySecs,
+            requestId: res.requestId || ""
+          };
+          const bannerMsg = code === "TARGET_ROW_NOT_FOUND"
+            ? `${message} This row was renamed or deleted — tap ❌ Reject to clear it.`
+            : message;
+          showAppAlert(bannerMsg, {
+            kind: res.status === 429 ? "ratelimit" : "error",
+            retryAfterSeconds: retrySecs
+          });
           return;
         }
         delete updateDriftState[updateId];
+        delete updateErrorState[updateId];
+        clearAppAlert();
         const nextStatus = res.data?.status || (decision === "accept" ? "Applied" : "Rejected");
         DB.proposedUpdates = (DB.proposedUpdates || []).map(u =>
           u["Update ID"] === updateId ? { ...u, "Status": nextStatus } : u
@@ -2130,8 +2250,9 @@
         updateCardCount();
         await loadAppData(true);
       } catch (err) {
-        const summary = document.getElementById("updatesSummary");
-        if (summary) summary.textContent = `Network error: ${err?.message || "try again"}`;
+        const message = `Network error: ${err?.message || "try again"}`;
+        updateErrorState[updateId] = { code: "NETWORK_ERROR", message };
+        showAppAlert(message, { kind: "error" });
       } finally {
         busyUpdateIds.delete(updateId);
         renderUpdates();
